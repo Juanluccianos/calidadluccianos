@@ -406,7 +406,7 @@ function shell(ruta) {
     </aside>
     <div style="min-width:0">
       <header class="top"><img class="marca-m" src="logo-negro.png" alt="Lucciano's"><div class="crumbs">${ruta.miga}</div>
-        <label class="buscar">${ICO.search}<input id="buscar-global" placeholder="Buscar tarea, lote, línea…" aria-label="Buscar"><kbd>Ctrl K</kbd></label>
+        <label class="buscar">${ICO.search}<input id="buscar-global" placeholder="Buscar…" aria-label="Buscar tarea, lote, línea (Ctrl K)" title="Buscar tarea, lote, línea (Ctrl K)"></label>
         ${S.ro ? '<span class="tag">Solo consulta</span>' : ''}
         <button class="ibtn" id="b-actualizar" title="Actualizar" aria-label="Actualizar">${ICO.refresh}</button></header>
       <main id="vista" class="entra"><div class="vacio"><span class="cargando"></span></div></main>
