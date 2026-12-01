@@ -204,6 +204,7 @@ function confirmar(texto, { boton = 'Sí, seguir', peligro = false } = {}) {
 // ---------------------------------------------------------------------------
 const svgI = (p) => `<svg class="i" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${p}</svg>`;
 const ICO = {
+  libro: '<svg class="i" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20"/><path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z"/></svg>',
   tablero: svgI('<rect x="3" y="3" width="5" height="18" rx="1.5"/><rect x="10" y="3" width="5" height="12" rx="1.5"/><rect x="17" y="3" width="4" height="8" rx="1.5"/>'),
   hoy: svgI('<rect x="5" y="3" width="14" height="18" rx="2"/><path d="M9 3h6v3H9zM9 12l2 2 4-4M9 17h6"/>'),
   hist: svgI('<path d="M3 12a9 9 0 1 0 3-6.7L3 8"/><path d="M3 3v5h5M12 7v5l3 2"/>'),
@@ -381,6 +382,8 @@ const RUTAS = [
   { re: /^#\/tarea\/(\d+)$/, v: vistaTablero, nav: 'tablero', miga: 'Trabajo / <b>Tablero</b>' },
   { re: /^#\/historial$/, v: vistaHistorial, nav: 'historial', miga: 'Datos / <b>Historial</b>' },
   { re: /^#\/equipo$/, v: vistaEquipo, nav: 'equipo', miga: 'Datos / <b>Equipo y puestos</b>', admin: true },
+  { re: /^#\/guia$/, v: vistaGuia, nav: 'guia', miga: '<b>Guía de uso</b>' },
+  { re: /^#\/cuenta$/, v: vistaMiCuenta, nav: '', miga: '<b>Mi cuenta</b>' },
 ];
 const rutaInicial = () => (esAdmin() ? '#/tablero' : '#/hoy');
 
@@ -399,9 +402,11 @@ function shell(ruta) {
         <div class="grp-t">Datos</div>
         ${it('historial', 'hist', 'Historial')}
         ${esAdmin() ? it('equipo', 'users', 'Equipo y puestos') : ''}
+        <div class="grp-t">Ayuda</div>
+        ${it('guia', 'libro', 'Guía de uso')}
       </nav>
-      <div class="me"><span class="av">${esc(iniciales(S.user.nombre))}</span>
-        <span class="who"><b>${esc(S.user.nombre)}</b><small>${esc(puestosTxt || rol)}</small></span>
+      <div class="me"><a class="av" href="#/cuenta" title="Mi cuenta">${esc(iniciales(S.user.nombre))}</a>
+        <a class="who" href="#/cuenta"><b>${esc(S.user.nombre)}</b><small>${esc(puestosTxt || rol)}</small></a>
         <div class="ibtns"><button class="ibtn" id="b-tema" title="Claro / oscuro" aria-label="Cambiar tema">${temaActual() === 'dark' ? ICO.sun : ICO.moon}</button><a class="ibtn" href="${PORTAL}" title="Volver al portal" aria-label="Volver al portal">${ICO.grid}</a></div></div>
     </aside>
     <div style="min-width:0">
@@ -1425,3 +1430,31 @@ if ('serviceWorker' in navigator) window.addEventListener('load', () => navigato
   setInterval(revisar, 5 * 60e3);
   document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') revisar(); });
 })();
+
+// ---------------------------------------------------------------------------
+//  Guía de uso y Mi cuenta (igual que en el resto de las Herramientas)
+// ---------------------------------------------------------------------------
+async function vistaGuia(el) {
+  el.innerHTML = `<div class="encabezado"><div><h1>Guía de uso</h1><p>Cómo se cargan, se priorizan y se cierran las tareas de Calidad.</p></div></div>
+    <div class="dos"><div class="panel panel-pad guia-txt">
+      <h2 style="margin-bottom:10px">El día a día</h2>
+      <p><b>1. Mi día.</b> Es la hoja de ruta de tu puesto, en el orden en que conviene hacerla. Cada tilde se ve al instante en el tablero.</p>
+      <p><b>2. Cargar pendientes.</b> “Carga rápida”: una tarea por renglón (sirve pegar notas de WhatsApp o dictar), sin estimar tiempos. “Tarea detallada” si hace falta más información (lote, línea, prioridad).</p>
+      <p><b>3. Avanzar.</b> Cada tarea pasa por Pendiente → En ejecución → En revisión → Resuelto. Al cerrarla se anota el tiempo real que llevó.</p>
+      <p><b>4. Compartir.</b> Desde tu puesto podés copiar el listado y pegarlo en WhatsApp.</p>
+    </div><div class="panel panel-pad guia-txt">
+      <h2 style="margin-bottom:10px">Tablero (Líder de Calidad)</h2>
+      <p><b>Semáforo:</b> compara los pendientes activos de cada puesto contra su máximo (se configura en “Equipo y puestos”). Las urgencias críticas se marcan aparte.</p>
+      <p><b>Rebalancear:</b> cuando un puesto está saturado, la app propone repartir tareas a otro puesto.</p>
+      <p><b>Historial:</b> tareas cerradas con el tiempo real de cada una, para ver cuánto llevan los procesos.</p>
+      <p><b>Para que alguien vea su puesto:</b> en “Equipo y puestos” se pone su mail (el mismo con el que entra a Herramientas) y además tiene que tener acceso a Calidad en el portal.</p>
+    </div></div>
+    <div class="panel panel-pad guia-txt" style="margin-top:16px"><p><b>Buscar:</b> <kbd>Ctrl</kbd> <kbd>K</kbd> desde cualquier pantalla (tarea, lote o línea). <b>¿Dudas?</b> Escribile a la Líder de Calidad.</p></div>`;
+}
+async function vistaMiCuenta(el) {
+  const u = S.user || {};
+  el.innerHTML = `<div class="encabezado"><div><h1>Mi cuenta</h1><p>${esc(u.email || '')}${S.mios && S.mios.length ? ' · ' + esc(S.mios.map(nombrePuesto).join(', ')) : ''}</p></div></div>
+    <div class="panel panel-pad" style="max-width:560px"><h2 style="margin-bottom:12px">Usuario y contraseña</h2>
+      <p class="muted">Usás el mismo usuario en todas las herramientas de Lucciano's. La contraseña y los permisos se manejan desde el portal.</p>
+      <a class="btn btn-negro" href="${PORTAL}" style="text-decoration:none">Ir al portal</a></div>`;
+}
