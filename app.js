@@ -276,6 +276,18 @@ const veoPuesto = (id) => esAdmin() || (S.vis || S.mios).includes(id);
 const puesto = (id) => (S.data?.puestos || []).find(p => p.id === id);
 const nombrePuesto = (id) => puesto(id)?.corto || 'Sin puesto';
 const puedeTocar = (t) => !S.ro && (esAdmin() || S.mios.includes(t.puesto_id));
+// Participantes: otros puestos que también trabajan en la tarea. Pueden tildar y sumar puntos del checklist.
+const partDe = (t) => t.participantes || [];
+const participo = (t) => !S.ro && partDe(t).some(p => S.mios.includes(p));
+const puedeTildar = (t) => puedeTocar(t) || participo(t);
+const esDelPuesto = (t, pid) => t.puesto_id === pid || partDe(t).includes(pid);
+const esMia = (t) => S.mios.includes(t.puesto_id) || participo(t);
+function chipsParticipantes(t) {
+  const ps = partDe(t).map(puesto).filter(Boolean);
+  if (!ps.length) return '';
+  return `<span class="part" title="También participan: ${esc(ps.map(p => p.corto).join(', '))}">+ ${ps.map(p => avatarPuesto(p, true)).join('')}</span>`;
+}
+const quienTildo = (c) => c.hecho && c.por ? `<small class="ck-por">${esc(String(c.por).split(' ')[0])}</small>` : '';
 const puedeCargar = () => !S.ro && (esAdmin() || S.mios.length > 0);
 
 function stats(pid) {
@@ -430,7 +442,7 @@ function pintarContadores() {
   const abiertas = S.data.tareas.filter(t => t.estado !== 'resuelto');
   const c = {
     criticas: abiertas.filter(t => t.urgencia === 'critica').length,
-    mias: abiertas.filter(t => S.mios.includes(t.puesto_id)).length,
+    mias: abiertas.filter(esMia).length,
   };
   $$('[data-cnt]').forEach(x => { const n = c[x.dataset.cnt]; x.textContent = n ? n : ''; });
 }
@@ -587,7 +599,7 @@ document.addEventListener('change', async (e) => {
 function filtrar(lista) {
   const f = S.f, q = f.q.toLowerCase();
   return lista.filter(t => {
-    if (f.puesto && t.puesto_id !== f.puesto) return false;
+    if (f.puesto && !esDelPuesto(t, f.puesto)) return false;
     if (f.cat && t.categoria !== f.cat) return false;
     if (f.urg && t.urgencia !== f.urg) return false;
     if (f.criticas && t.urgencia !== 'critica') return false;
@@ -683,7 +695,7 @@ async function vistaTablero(el, idTarea) {
 function pintarFoco(todas) {
   const caja = $('#foco');
   if (!caja) return;
-  const abiertas = porPrioridad(todas.filter(t => t.estado !== 'resuelto' && (esAdmin() || S.mios.includes(t.puesto_id))));
+  const abiertas = porPrioridad(todas.filter(t => t.estado !== 'resuelto' && (esAdmin() || esMia(t))));
   const top = abiertas.slice(0, 3);
   const rh = S.data.resueltas_hoy || { n: 0, horas: 0 };
   const fecha = new Date().toLocaleDateString('es-AR', { weekday: 'long', day: 'numeric', month: 'long' });
@@ -722,7 +734,7 @@ function pintarRadar() {
 
 function tarjeta(t, rank) {
   const v = etiquetaVence(t);
-  const toca = puedeTocar(t);
+  const toca = puedeTocar(t), tilda = puedeTildar(t);
   const ck = t.checklist || [];
   const hechos = ck.filter(c => c.hecho).length;
   let tiempo = '';
@@ -736,17 +748,18 @@ function tarjeta(t, rank) {
   const responsable = esAdmin() && toca
     ? `<select class="derivar" data-derivar="${t.id}" aria-label="Derivar a otro puesto">${optsPuestos(t.puesto_id, { conCarga: true })}</select>`
     : `<span class="resp">${avatarPuesto(puesto(t.puesto_id), true)}${esc(nombrePuesto(t.puesto_id))}</span>`;
+  const conPart = `<span class="resp-y-part">${responsable}${chipsParticipantes(t)}</span>`;
   return `<article class="tj u-${esc(t.urgencia)} ${v.cls === 'vencida' ? 'es-vencida' : ''}" data-id="${t.id}" ${toca ? 'draggable="true"' : ''}>
     <div class="tj-cab"><span class="rk">${rank}</span>${badgeUrg(t.urgencia)}<span class="cat">${esc(t.categoria)}</span>
       <button class="ibtn chico" data-acc="editar" data-id="${t.id}" title="${toca ? 'Editar' : 'Ver detalle'}" aria-label="Editar">${ICO.edit}</button></div>
     <h4>${esc(t.titulo)}</h4>
     ${t.notas ? `<p class="tj-notas">${esc(t.notas)}</p>` : ''}
     ${ck.length ? `<div class="tj-ck"><div class="tj-ck-cab"><span>Checklist</span><b class="${hechos === ck.length ? 'txt-pos' : ''}">${hechos}/${ck.length}</b></div>
-      ${ck.map((c, i) => `<label class="ck-it ${c.hecho ? 'hecho' : ''}"><input type="checkbox" data-check="${i}" data-id="${t.id}" ${c.hecho ? 'checked' : ''} ${toca && t.estado !== 'resuelto' ? '' : 'disabled'}><span>${esc(c.texto)}</span></label>`).join('')}</div>` : ''}
+      ${ck.map((c, i) => `<label class="ck-it ${c.hecho ? 'hecho' : ''}"><input type="checkbox" data-check="${i}" data-id="${t.id}" ${c.hecho ? 'checked' : ''} ${tilda && t.estado !== 'resuelto' ? '' : 'disabled'}><span>${esc(c.texto)}</span>${quienTildo(c)}</label>`).join('')}</div>` : ''}
     <div class="tj-vence"><span class="vence ${v.cls}">${esc(v.txt)}</span>
       ${toca && t.estado !== 'resuelto' ? `<button class="mini" data-acc="mover-vence" data-v="0" data-id="${t.id}" title="Que venza hoy">Hoy</button><button class="mini" data-acc="mover-vence" data-v="1" data-id="${t.id}" title="Pasar para mañana">Mañana</button>` : ''}
       ${tiempo}</div>
-    <div class="tj-pie">${responsable}<span class="tj-acc">${siguiente}</span></div>
+    <div class="tj-pie">${conPart}<span class="tj-acc">${siguiente}</span></div>
   </article>`;
 }
 
@@ -787,7 +800,7 @@ function tablaTareas(lista) {
       const tiempo = t.estado === 'resuelto' ? `<b class="txt-pos">${fmtHoras(t.horas)}</b>` : t.iniciado_at ? `<span class="txt-info">${fmtHoras(horasCorriendo(t))} (en curso)</span>` : '<span class="muted">—</span>';
       return `<tr>
         <td><b>${esc(t.titulo)}</b><span class="sub-celda">${esc(t.categoria)}</span></td>
-        <td>${esAdmin() && toca ? `<select class="derivar" data-derivar="${t.id}">${optsPuestos(t.puesto_id)}</select>` : esc(nombrePuesto(t.puesto_id))}</td>
+        <td>${esAdmin() && toca ? `<select class="derivar" data-derivar="${t.id}">${optsPuestos(t.puesto_id)}</select>` : esc(nombrePuesto(t.puesto_id))}${partDe(t).length ? `<span class="sub-celda">+ ${esc(partDe(t).map(nombrePuesto).join(', '))}</span>` : ''}</td>
         <td>${badgeUrg(t.urgencia)}</td>
         <td>${toca ? `<select data-cambiar-estado="${t.id}">${ESTADOS.map(e => `<option value="${e.id}" ${e.id === t.estado ? 'selected' : ''}>${e.t}</option>`).join('')}</select>` : esc(nombreEstado(t.estado))}</td>
         <td>${ck.length ? `${ck.filter(c => c.hecho).length}/${ck.length}` : '—'}</td>
@@ -834,7 +847,7 @@ async function vistaHoy(el) {
   $('#b-wpp', el).onclick = () => copiarWhatsApp(S.hoyPuesto);
 
   function pintar() {
-    const ts = S.data.tareas.filter(t => t.puesto_id === S.hoyPuesto);
+    const ts = S.data.tareas.filter(t => esDelPuesto(t, S.hoyPuesto));
     const activas = porOrdenDelDia(ts.filter(t => t.estado !== 'resuelto'));
     const cerradas = ts.filter(t => t.estado === 'resuelto').sort((a, b) => String(b.resuelto_at).localeCompare(String(a.resuelto_at)));
     const total = ts.reduce((a, t) => a + Math.max(1, (t.checklist || []).length), 0);
@@ -866,21 +879,24 @@ function pasoHoy(t, i, n, toca) {
   const v = etiquetaVence(t);
   const ck = t.checklist || [];
   const puede = toca && puedeTocar(t);
+  const puedeCk = toca && puedeTildar(t);
+  const ajena = t.puesto_id !== S.hoyPuesto;
   return `<article class="paso u-${esc(t.urgencia)} ${cerrada ? 'cerrada' : ''}">
     <div class="paso-cab">
       <span class="paso-n">${cerrada ? ICO.check : i + 1}</span>
       <div class="paso-t"><h4>${esc(t.titulo)}</h4>
         <span class="paso-meta">${badgeUrg(t.urgencia)}<span>${esc(t.categoria)}</span><span class="vence ${v.cls}">${esc(v.txt)}</span>
         ${t.estado === 'ejecucion' || t.estado === 'revision' ? `<span class="tiempo">${ICO.clock}${esc(nombreEstado(t.estado))} · ${fmtHoras(horasCorriendo(t))}</span>` : ''}
-        ${cerrada ? `<span class="tiempo ok">${ICO.clock}${fmtHoras(t.horas)}</span>` : ''}</span></div>
+        ${cerrada ? `<span class="tiempo ok">${ICO.clock}${fmtHoras(t.horas)}</span>` : ''}
+        ${ajena ? `<span class="tag">Participás · responsable: ${esc(nombrePuesto(t.puesto_id))}</span>` : partDe(t).length ? `<span class="tag">Con ${esc(partDe(t).map(nombrePuesto).join(', '))}</span>` : ''}</span></div>
       <div class="paso-acc">
         <button class="ibtn" data-acc="editar" data-id="${t.id}" title="Detalle" aria-label="Detalle">${ICO.edit}</button>
       </div>
     </div>
     ${t.notas ? `<p class="paso-notas">${esc(t.notas)}</p>` : ''}
-    ${ck.length || (puede && !cerrada) ? `<div class="paso-ck">
-      ${ck.map((c, k) => `<label class="ck-it grande ${c.hecho ? 'hecho' : ''}"><input type="checkbox" data-check="${k}" data-id="${t.id}" ${c.hecho ? 'checked' : ''} ${puede && !cerrada ? '' : 'disabled'}><span>${esc(c.texto)}</span></label>`).join('')}
-      ${puede && !cerrada ? `<form class="ck-nuevo" data-agregar="${t.id}"><input placeholder="Agregar punto de control…" maxlength="200" aria-label="Nuevo punto de control"><button class="btn btn-chico" type="submit">${ICO.mas}Sumar</button></form>` : ''}
+    ${ck.length || (puedeCk && !cerrada) ? `<div class="paso-ck">
+      ${ck.map((c, k) => `<label class="ck-it grande ${c.hecho ? 'hecho' : ''}"><input type="checkbox" data-check="${k}" data-id="${t.id}" ${c.hecho ? 'checked' : ''} ${puedeCk && !cerrada ? '' : 'disabled'}><span>${esc(c.texto)}</span>${quienTildo(c)}</label>`).join('')}
+      ${puedeCk && !cerrada ? `<form class="ck-nuevo" data-agregar="${t.id}"><input placeholder="Agregar punto de control…" maxlength="200" aria-label="Nuevo punto de control"><button class="btn btn-chico" type="submit">${ICO.mas}Sumar</button></form>` : ''}
     </div>` : ''}
     ${puede ? `<div class="paso-pie">${!cerrada && n > 1 ? `<span class="paso-orden"><button class="ibtn" data-subir="${t.id}" title="Hacerla antes" aria-label="Subir" ${i === 0 ? 'disabled' : ''}>${ICO.up}</button><button class="ibtn" data-bajar="${t.id}" title="Hacerla después" aria-label="Bajar" ${i === n - 1 ? 'disabled' : ''}>${ICO.down}</button></span>` : ''}${cerrada
       ? `<button class="btn btn-chico" data-acc="reabrir" data-id="${t.id}">Reabrir</button>`
@@ -1069,6 +1085,13 @@ function modalTarea(t, def = {}) {
         <div class="campo"><label for="t-cat">Proceso</label><select id="t-cat" ${dis}>${optsCategorias(x.categoria)}</select></div>
         <div class="campo"><label for="t-puesto">Responsable</label>${puestoCampo}</div>
       </div>
+      ${(() => {
+        const otros = (S.data?.puestos || []).filter(p => p.activo !== false);
+        const sel = partDe(x);
+        if (!toca) return sel.length ? `<div class="campo"><label>También participan</label><div class="chips">${sel.map(id => `<span class="chip-ck">${esc(nombrePuesto(id))}</span>`).join('')}</div></div>` : '';
+        return `<div class="campo"><label>También participan <span class="muted">(ven la tarea y van tildando el checklist; la cierra el responsable)</span></label>
+          <div class="chips" id="t-part">${otros.map(p => `<label class="chip-ck" data-pid="${esc(p.id)}"><input type="checkbox" value="${esc(p.id)}" ${sel.includes(p.id) ? 'checked' : ''}>${esc(p.corto)}</label>`).join('')}</div></div>`;
+      })()}
       <div class="fila">
         <div class="campo"><label for="t-urg">Urgencia</label><select id="t-urg" ${dis}>${optsUrg(x.urgencia)}</select></div>
         <div class="campo"><label for="t-vence">Vence</label><input type="date" id="t-vence" value="${esc(x.vence || hoy())}" ${dis}></div>
@@ -1096,7 +1119,10 @@ function modalTarea(t, def = {}) {
         hint.className = 'ayuda ' + (st.saturado ? 'txt-neg' : st.limite ? 'txt-warn' : 'txt-pos');
         hint.textContent = st.saturado ? `Puesto saturado (${st.activas}/${st.max} activas)` : st.limite ? `Puesto al límite (${st.activas}/${st.max} activas)` : `Con lugar (${st.activas}/${st.max} activas)`;
       };
-      if (pSel) { pSel.onchange = pintarCarga; pintarCarga(); }
+      // El responsable no aparece como participante
+      const ocultarResp = () => { const r = $('#t-puesto', el)?.value; $$('#t-part [data-pid]', el).forEach(c => { const es = c.dataset.pid === r; c.hidden = es; if (es) $('input', c).checked = false; }); };
+      if (pSel) { pSel.onchange = () => { pintarCarga(); ocultarResp(); }; pintarCarga(); }
+      ocultarResp();
       if ($('#t-hist', el)) $('#t-hist', el).onclick = async (e) => {
         e.currentTarget.remove();
         const c = $('#t-hist-c', el);
@@ -1122,6 +1148,7 @@ function modalTarea(t, def = {}) {
           checklist: $('#t-ck', el).value.split('\n').map(s => s.trim()).filter(Boolean),
           notas: $('#t-notas', el).value.trim(),
         };
+        if ($('#t-part', el)) datos.participantes = $$('#t-part input:checked', el).map(i => i.value);
         if (est.value === 'resuelto') {
           datos.horas = Number(String($('#t-horas', el).value).replace(',', '.'));
           if (!(datos.horas > 0)) { toast('Indicá cuánto tiempo real llevó.', true); $('#t-horas', el).focus(); return; }
@@ -1447,6 +1474,7 @@ async function vistaGuia(el) {
       <p><b>2. Cargar pendientes.</b> “Carga rápida”: una tarea por renglón (sirve pegar notas de WhatsApp o dictar), sin estimar tiempos. “Tarea detallada” si hace falta más información (lote, línea, prioridad).</p>
       <p><b>3. Avanzar.</b> Cada tarea pasa por Pendiente → En ejecución → En revisión → Resuelto. Al cerrarla se anota el tiempo real que llevó.</p>
       <p><b>4. Compartir.</b> Desde tu puesto podés copiar el listado y pegarlo en WhatsApp.</p>
+      <p><b>Tareas compartidas.</b> Una tarea puede tener, además del responsable, otros puestos que <b>también participan</b> (se eligen al editarla). A todos les aparece en su tablero y en “Mi día”; cada uno va tildando lo que hace y al lado queda su nombre. La edita, deriva y cierra el responsable o la Líder.</p>
     </div><div class="panel panel-pad guia-txt">
       <h2 style="margin-bottom:10px">Tablero (Líder de Calidad)</h2>
       <p><b>Semáforo:</b> compara los pendientes activos de cada puesto contra su máximo (se configura en “Equipo y puestos”). Las urgencias críticas se marcan aparte.</p>
