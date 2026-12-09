@@ -396,6 +396,10 @@ const RUTAS = [
   { re: /^#\/tarea\/(\d+)$/, v: vistaTablero, nav: 'tablero', miga: 'Trabajo / <b>Tablero</b>' },
   { re: /^#\/historial$/, v: vistaHistorial, nav: 'historial', miga: 'Datos / <b>Historial</b>' },
   { re: /^#\/equipo$/, v: vistaEquipo, nav: 'equipo', miga: 'Datos / <b>Equipo y puestos</b>', admin: true },
+  { re: /^#\/auditorias$/, v: vistaAuditorias, nav: 'auditorias', miga: 'Registros / <b>Auditorías y NC</b>' },
+  { re: /^#\/auditoria\/(\d+)$/, v: vistaAuditoria, nav: 'auditorias', miga: 'Registros / <a href="#/auditorias">Auditorías y NC</a> / <b>Auditoría</b>' },
+  { re: /^#\/retenciones$/, v: vistaRetenciones, nav: 'retenciones', miga: 'Registros / <b>Retenciones</b>' },
+  { re: /^#\/retencion\/(\d+)$/, v: vistaRetenciones, nav: 'retenciones', miga: 'Registros / <b>Retenciones</b>' },
   { re: /^#\/guia$/, v: vistaGuia, nav: 'guia', miga: '<b>Guía de uso</b>' },
   { re: /^#\/cuenta$/, v: vistaMiCuenta, nav: '', miga: '<b>Mi cuenta</b>' },
 ];
@@ -413,6 +417,9 @@ function shell(ruta) {
         <div class="grp-t">Trabajo</div>
         ${it('tablero', 'tablero', 'Tablero', '<span class="cnt hot" data-cnt="criticas"></span>')}
         ${it('hoy', 'hoy', 'Mi día', '<span class="cnt" data-cnt="mias"></span>')}
+        <div class="grp-t">Registros</div>
+        ${it('auditorias', 'auditoria', 'Auditorías y NC', '<span class="cnt" data-cnt="verificar"></span>')}
+        ${it('retenciones', 'escudo', 'Retenciones', '<span class="cnt hot" data-cnt="retenidos"></span>')}
         <div class="grp-t">Datos</div>
         ${it('historial', 'hist', 'Historial')}
         ${esAdmin() ? it('equipo', 'users', 'Equipo y puestos') : ''}
@@ -434,6 +441,7 @@ function shell(ruta) {
       <a href="#/tablero" class="${a === 'tablero' ? 'activo' : ''}">${ICO.tablero}Tablero<span class="cnt hot" data-cnt="criticas"></span></a>
       <a href="#/hoy" class="${a === 'hoy' ? 'activo' : ''}">${ICO.hoy}Mi día<span class="cnt" data-cnt="mias"></span></a>
       ${puedeCargar() ? `<a href="#" data-acc="carga-rapida" class="mnav-mas">${ICO.mas}Cargar</a>` : ''}
+      <a href="#/auditorias" class="${a === 'auditorias' || a === 'retenciones' ? 'activo' : ''}">${ICO.auditoria}Registros<span class="cnt hot" data-cnt="retenidos"></span></a>
       <a href="#/historial" class="${a === 'historial' ? 'activo' : ''}">${ICO.hist}Historial</a>
       ${esAdmin() ? `<a href="#/equipo" class="${a === 'equipo' ? 'activo' : ''}">${ICO.users}Equipo</a>` : ''}
     </nav>`;
@@ -446,7 +454,13 @@ function pintarContadores() {
     criticas: abiertas.filter(t => t.urgencia === 'critica').length,
     mias: abiertas.filter(esMia).length,
   };
+  c.retenidos = S.resumenReg?.retenciones_activas || 0;
+  c.verificar = esAdmin() ? (S.resumenReg?.nc_para_verificar || 0) : 0;
   $$('[data-cnt]').forEach(x => { const n = c[x.dataset.cnt]; x.textContent = n ? n : ''; });
+}
+// 1.3: contadores de Registros (retenciones activas, NC para verificar)
+async function cargarResumenReg() {
+  try { S.resumenReg = await api('/api/resumen'); pintarContadores(); } catch { /* sin datos: sin contador */ }
 }
 
 async function router() {
@@ -497,6 +511,7 @@ async function iniciar() {
     const r = await api('/api/yo');
     S.user = r.usuario; S.ro = !!r.usuario.solo_lectura; S.mios = r.mis_puestos || []; S.vis = r.ver_puestos || S.mios;
     await cargarDatos(true);
+    cargarResumenReg();
   } catch (e) { if (S.token) { $('#app').innerHTML = `<div class="vacio"><span class="grande">No se pudo conectar</span>${esc(e.message)}<p><button class="btn btn-acento" onclick="location.reload()">Reintentar</button></p></div>`; } return; }
   if (!location.hash || !RUTAS.some(x => x.re.test(location.hash))) history.replaceState(null, '', location.pathname + location.search + rutaInicial());
   await router();
@@ -1484,6 +1499,17 @@ async function vistaGuia(el) {
       <p><b>Historial:</b> tareas cerradas con el tiempo real de cada una, para ver cuánto llevan los procesos.</p>
       <p><b>Para que alguien vea su puesto:</b> en “Equipo y puestos” se pone su mail (el mismo con el que entra a Herramientas) y además tiene que tener acceso a Calidad en el portal.</p>
     </div></div>
+    <div class="dos" style="margin-top:16px"><div class="panel panel-pad guia-txt">
+      <h2 style="margin-bottom:10px">Auditorías y No Conformidades</h2>
+      <p><b>Realizada:</b> se cargan las No Conformidades que dejó el auditor, cada una con el área que la resuelve y la foto del <em>antes</em>.</p>
+      <p><b>Futura:</b> se listan los requerimientos a tener listos antes de que venga la auditoría.</p>
+      <p><b>Seguimiento:</b> cada avance (lo que informa el área, con la foto del <em>después</em>) lo carga Calidad y la deja “Lista para verificar”. El <b>cierre oficial lo da la Líder</b>, comparando el antes y el después.</p>
+    </div><div class="panel panel-pad guia-txt">
+      <h2 style="margin-bottom:10px">Control de retenciones</h2>
+      <p><b>Retener:</b> producto y lote, tipo, motivo y quién retiene. La acción inmediata queda como pendiente.</p>
+      <p><b>Seguimiento:</b> cada área suma sus acciones o resultados (laboratorio, producción, depósito) y se van tildando.</p>
+      <p><b>Liberar o rechazar</b> el lote lo hace <b>la Líder</b>. Con “Avisar por WhatsApp” se arma el mensaje con todo el detalle para mandarlo al grupo.</p>
+    </div></div>
     <div class="panel panel-pad guia-txt" style="margin-top:16px"><p><b>Buscar:</b> <kbd>Ctrl</kbd> <kbd>K</kbd> desde cualquier pantalla (tarea, lote o línea). <b>¿Dudas?</b> Escribile a la Líder de Calidad.</p></div>`;
 }
 async function vistaMiCuenta(el) {
@@ -1492,6 +1518,480 @@ async function vistaMiCuenta(el) {
     <div class="panel panel-pad" style="max-width:560px"><h2 style="margin-bottom:12px">Usuario y contraseña</h2>
       <p class="muted">Usás el mismo usuario en todas las herramientas de Lucciano's. La contraseña y los permisos se manejan desde el portal.</p>
       <a class="btn btn-negro" href="${PORTAL}" style="text-decoration:none">Ir al portal</a></div>`;
+}
+
+// ===========================================================================
+//  1.3 — AUDITORÍAS Y NO CONFORMIDADES  +  CONTROL DE RETENCIONES
+//  (antes en Google Sites). Lo carga el equipo de Calidad; cerrar una NC y liberar o rechazar un lote: solo la Líder.
+// ===========================================================================
+ICO.auditoria = svgI('<path d="M9 3h6l1 2h3a1 1 0 0 1 1 1v14a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V6a1 1 0 0 1 1-1h3z"/><path d="M9 13l2 2 4-4"/>');
+ICO.escudo = svgI('<path d="M12 3 4 6v6c0 5 3.5 8 8 9 4.5-1 8-4 8-9V6z"/><path d="M12 8v5M12 16h.01"/>');
+ICO.camara = svgI('<path d="M4 8h3l2-3h6l2 3h3a1 1 0 0 1 1 1v10a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V9a1 1 0 0 1 1-1z"/><circle cx="12" cy="13" r="3.5"/>');
+ICO.wa = svgI('<path d="M3 21l1.7-5A8.5 8.5 0 1 1 8 19.3z"/><path d="M9 9.5c0 3 2.5 5.5 5.5 5.5l1-1.5-2-1-1 .8a4 4 0 0 1-2-2l.8-1-1-2z"/>');
+ICO.volver = svgI('<path d="M19 12H5M11 18l-6-6 6-6"/>');
+
+const NC_EST = {
+  abierta: { t: 'Abierta', c: 'b-critica' },
+  derivada: { t: 'Derivada / en ejecución', c: 'b-warn' },
+  verificacion: { t: 'Lista para verificar', c: 'b-recibida' },
+  cerrada: { t: 'Cerrada por Calidad', c: 'b-ok' },
+};
+const RET_EST = {
+  retenido: { t: 'Retenido', c: 'b-critica', e: '🔴' },
+  analisis: { t: 'En análisis', c: 'b-recibida', e: '🔬' },
+  correctiva: { t: 'En acción correctiva', c: 'b-warn', e: '🛠️' },
+  liberado: { t: 'Liberado', c: 'b-ok', e: '🟢' },
+  rechazado: { t: 'Rechazado / decomiso', c: 'b-cargada', e: '⛔' },
+};
+const badgeNC = (e) => `<span class="badge ${NC_EST[e]?.c || ''}">${esc(NC_EST[e]?.t || e)}</span>`;
+const badgeRet = (e) => `<span class="badge ${RET_EST[e]?.c || ''}">${esc(RET_EST[e]?.t || e)}</span>`;
+const tipoAud = (t) => t === 'futura' ? '<span class="tag tag-fut">Futura · requerimientos</span>' : '<span class="tag tag-real">Realizada · NC</span>';
+const puedeRegistrar = () => !S.ro;
+const segRegistros = (a) => `<div class="seg seg-reg" role="tablist">
+  <a href="#/auditorias" class="${a === 'aud' ? 'on' : ''}" role="tab" aria-selected="${a === 'aud'}">${ICO.auditoria}Auditorías y NC</a>
+  <a href="#/retenciones" class="${a === 'ret' ? 'on' : ''}" role="tab" aria-selected="${a === 'ret'}">${ICO.escudo}Retenciones</a></div>`;
+const R = { aud: { tipo: '', entidad: '', q: '' }, ret: { tipo: '', estado: 'activos', q: '' } };
+const sinTildeR = (s) => String(s || '').toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '');
+
+// ---- Fotos: se achican en el celu (máx. 1280 px, JPEG) y se suben aparte; se muestran pidiéndolas con la sesión ----
+async function achicarFoto(file) {
+  const url = URL.createObjectURL(file);
+  try {
+    const img = await new Promise((ok, mal) => { const i = new Image(); i.onload = () => ok(i); i.onerror = () => mal(new Error('No se pudo leer la foto.')); i.src = url; });
+    const max = 1280, k = Math.min(1, max / Math.max(img.width, img.height));
+    const c = document.createElement('canvas'); c.width = Math.round(img.width * k); c.height = Math.round(img.height * k);
+    c.getContext('2d').drawImage(img, 0, 0, c.width, c.height);
+    return c.toDataURL('image/jpeg', 0.72);
+  } finally { URL.revokeObjectURL(url); }
+}
+async function subirFoto(file) { return (await api('/api/fotos', { method: 'POST', body: { data: await achicarFoto(file) } })).id; }
+const cacheFotos = new Map();
+async function urlFoto(id) {
+  if (!id) return null;
+  if (cacheFotos.has(id)) return cacheFotos.get(id);
+  const p = fetch(API + '/api/fotos/' + id, { headers: { Authorization: 'Bearer ' + S.token } }).then(r => r.ok ? r.blob() : null).then(b => b ? URL.createObjectURL(b) : null).catch(() => null);
+  cacheFotos.set(id, p);
+  return p;
+}
+// <img data-foto="id"> → la carga sola
+function cargarFotos(root) {
+  $$('img[data-foto]', root).forEach(async (im) => { const u = await urlFoto(Number(im.dataset.foto)); if (u) { im.src = u; im.closest('.foto')?.classList.add('lista'); } });
+  $$('[data-ampliar]', root).forEach(b => b.onclick = async (e) => { e.stopPropagation(); const u = await urlFoto(Number(b.dataset.ampliar)); if (u) window.open(u, '_blank'); });
+}
+const fotoHTML = (id, et) => id ? `<figure class="foto" data-ampliar="${id}"><img data-foto="${id}" alt="${esc(et)}"><figcaption>${esc(et)}</figcaption></figure>`
+  : `<figure class="foto sin"><div>${ICO.camara}<span>Sin foto</span></div><figcaption>${esc(et)}</figcaption></figure>`;
+// Campo de foto en un formulario: devuelve una función que sube la foto elegida (o null)
+function campoFoto(root, sel) {
+  const inp = $(sel, root), prev = $(sel + '-prev', root);
+  inp.onchange = () => {
+    const f = inp.files?.[0];
+    if (!f) { prev.innerHTML = ''; return; }
+    const u = URL.createObjectURL(f);
+    prev.innerHTML = `<img src="${u}" alt="Foto elegida"><button type="button" class="btn-link small" data-quitar>Quitar</button>`;
+    $('[data-quitar]', prev).onclick = () => { inp.value = ''; prev.innerHTML = ''; };
+  };
+  return async () => (inp.files?.[0] ? subirFoto(inp.files[0]) : null);
+}
+const inputFoto = (id, txtBtn) => `<label class="btn btn-foto" for="${id}">${ICO.camara}${esc(txtBtn)}</label><input type="file" id="${id}" accept="image/*" hidden><div class="foto-prev" id="${id}-prev"></div>`;
+
+// ---------------------------------------------------------------------------
+//  AUDITORÍAS Y NO CONFORMIDADES
+// ---------------------------------------------------------------------------
+async function vistaAuditorias(el) {
+  const d = await api('/api/auditorias');
+  let guia = true; try { guia = localStorage.getItem('calidad_guia_aud') !== '0'; } catch { }
+  const m = d.metricas;
+  el.innerHTML = `
+    <div class="encabezado"><div><h1>Auditorías y No Conformidades</h1><p>Hallazgos de cada auditoría, a qué área se derivan y la evidencia del antes y el después hasta que Calidad los cierra.</p></div>
+      <div class="acciones">${puedeRegistrar() ? `<button class="btn btn-acento" id="b-naud">${ICO.mas}Nueva auditoría</button>` : ''}</div></div>
+    ${segRegistros('aud')}
+    <section class="panel panel-pad guia-flujo ${guia ? '' : 'hidden'}" id="guia-aud">
+      <div class="gf-cab"><b>Cómo funciona</b><button class="btn-link small" id="b-guia-ocultar">Ocultar</button></div>
+      <ol class="gf-pasos">
+        <li><b>Cargá la auditoría y sus hallazgos.</b> <em>Realizada</em>: las No Conformidades que dejó el auditor. <em>Futura</em>: lo que hay que tener listo antes de que venga. Sumá la foto del <em>antes</em>.</li>
+        <li><b>Derivación al área.</b> Mantenimiento, Producción, Depósito… hacen la corrección; Calidad carga los avances y la foto del <em>después</em>.</li>
+        <li><b>Verificación y cierre.</b> La Líder compara el antes y el después y da el <em>cierre oficial</em>.</li>
+      </ol></section>
+    <div class="kpis kpis5">
+      <div class="kpi"><div class="et">Auditorías</div><div class="val">${m.auditorias}</div><div class="sub">registradas</div></div>
+      <div class="kpi ${m.nc_abiertas ? 'alerta' : ''}"><div class="et">NC abiertas / en proceso</div><div class="val">${m.nc_abiertas}</div><div class="sub">de auditorías realizadas</div></div>
+      <div class="kpi"><div class="et">Requerimientos pendientes</div><div class="val">${m.req_pendientes}</div><div class="sub">para auditorías futuras</div></div>
+      <div class="kpi"><div class="et">Para verificar</div><div class="val ${m.para_verificar ? 'txt-info' : ''}">${m.para_verificar}</div><div class="sub">esperan el cierre de la Líder</div></div>
+      <div class="kpi ok"><div class="et">Cerradas por Calidad</div><div class="val">${m.cerradas}</div><div class="sub">verificadas</div></div>
+    </div>
+    <section class="panel">
+      <div class="filtros">
+        <div class="campo ancho"><label for="a-q">Buscar</label><div class="campo-buscar">${ICO.search}<input id="a-q" placeholder="Auditoría, entidad…" value="${esc(R.aud.q)}"></div></div>
+        <div class="campo"><label for="a-tipo">Tipo</label><select id="a-tipo"><option value="">Todas</option><option value="realizada" ${R.aud.tipo === 'realizada' ? 'selected' : ''}>Realizadas (NC)</option><option value="futura" ${R.aud.tipo === 'futura' ? 'selected' : ''}>Futuras (requerimientos)</option></select></div>
+        <div class="campo"><label for="a-ent">Entidad</label><select id="a-ent"><option value="">Todas las entidades</option>${d.entidades.map(e => `<option ${e === R.aud.entidad ? 'selected' : ''}>${esc(e)}</option>`).join('')}</select></div>
+      </div>
+      <div id="a-lista" class="reg-grid"></div>
+    </section>`;
+  const pintar = () => {
+    const q = sinTildeR(R.aud.q);
+    const lista = d.auditorias.filter(a => (!R.aud.tipo || a.tipo === R.aud.tipo) && (!R.aud.entidad || a.entidad === R.aud.entidad) && (!q || sinTildeR(a.nombre + ' ' + a.entidad + ' ' + a.codigo).includes(q)));
+    $('#a-lista').innerHTML = lista.length ? lista.map(a => {
+      const hechos = a.total - a.abiertos;
+      return `<a class="reg-card" href="#/auditoria/${a.id}">
+        <div class="rc-top"><span class="mono muted small">${esc(a.codigo)}</span>${tipoAud(a.tipo)}</div>
+        <h3>${esc(a.nombre)}</h3>
+        <div class="rc-meta">${esc(a.entidad)} · ${fmtLarga(a.fecha)}</div>
+        <div class="rc-prog"><div class="pz-bar"><i style="width:${a.total ? Math.round(hechos / a.total * 100) : 0}%"></i></div>
+          <span class="small">${a.total ? `${hechos} de ${a.total} cerrados` : 'Sin puntos cargados'}</span></div>
+        <div class="rc-pie">${a.abiertos ? `<span class="badge b-warn">${a.abiertos} ${a.tipo === 'futura' ? 'pendientes' : 'abiertas'}</span>` : a.total ? '<span class="badge b-ok">Todo cerrado</span>' : ''}${a.verificar ? `<span class="badge b-recibida">${a.verificar} para verificar</span>` : ''}</div>
+      </a>`;
+    }).join('') : `<div class="vacio">${d.auditorias.length ? 'Ninguna auditoría coincide con el filtro.' : 'Todavía no hay auditorías cargadas.'}</div>`;
+  };
+  $('#a-q').oninput = (e) => { R.aud.q = e.target.value.trim(); pintar(); };
+  $('#a-tipo').onchange = (e) => { R.aud.tipo = e.target.value; pintar(); };
+  $('#a-ent').onchange = (e) => { R.aud.entidad = e.target.value; pintar(); };
+  $('#b-guia-ocultar').onclick = () => { $('#guia-aud').classList.add('hidden'); try { localStorage.setItem('calidad_guia_aud', '0'); } catch { } };
+  if ($('#b-naud')) $('#b-naud').onclick = () => modalAuditoria(null, d.entidades);
+  pintar();
+}
+
+function modalAuditoria(a, entidades) {
+  const nueva = !a;
+  const x = a || { nombre: '', fecha: hoy(), entidad: '', tipo: 'realizada', notas: '' };
+  modal(`<h2>${nueva ? 'Nueva auditoría' : 'Editar auditoría'}</h2>
+    <form id="f-aud">
+      <div class="campo"><label for="au-nom">Nombre de la auditoría / norma *</label><input id="au-nom" required maxlength="160" value="${esc(x.nombre)}" placeholder="Ej. Inspección higiénico-sanitaria SENASA"></div>
+      <div class="fila">
+        <div class="campo"><label for="au-fecha">Fecha *</label><input type="date" id="au-fecha" required value="${esc(x.fecha)}"></div>
+        <div class="campo"><label for="au-ent">Entidad de origen *</label><select id="au-ent">${entidades.map(e => `<option ${e === x.entidad ? 'selected' : ''}>${esc(e)}</option>`).join('')}<option value="__nueva">+ Otra entidad…</option></select></div>
+      </div>
+      <div class="campo hidden" id="au-nueva-c"><label for="au-nueva">Nueva entidad de origen</label><input id="au-nueva" maxlength="80" placeholder="Ej. Auditoría de cliente Disney"></div>
+      <div class="campo"><label>Tipo *</label>
+        <div class="opc-tipo">
+          <label class="opc"><input type="radio" name="au-tipo" value="realizada" ${x.tipo === 'realizada' ? 'checked' : ''}><b>Auditoría realizada</b><span>Para gestionar las No Conformidades que ya levantó y sus acciones correctivas.</span></label>
+          <label class="opc"><input type="radio" name="au-tipo" value="futura" ${x.tipo === 'futura' ? 'checked' : ''}><b>Auditoría futura</b><span>Para listar los requerimientos a cumplir antes de la fecha.</span></label>
+        </div></div>
+      <div class="campo"><label for="au-notas">Notas</label><textarea id="au-notas" rows="2" placeholder="Alcance, auditor, observaciones generales…">${esc(x.notas || '')}</textarea></div>
+      <div class="acciones" style="justify-content:flex-end"><button type="button" class="btn" data-cerrar>Cancelar</button><button class="btn btn-acento" type="submit">${nueva ? 'Crear auditoría' : 'Guardar'}</button></div>
+    </form>`, {
+    alMontar: (el, cerrar) => {
+      $('[data-cerrar]', el).onclick = cerrar;
+      const ent = $('#au-ent', el);
+      if (nueva && !x.entidad) ent.selectedIndex = 0;
+      ent.onchange = () => $('#au-nueva-c', el).classList.toggle('hidden', ent.value !== '__nueva');
+      $('#f-aud', el).onsubmit = (e) => { e.preventDefault(); conBoton(e.submitter, async () => {
+        const entidad = ent.value === '__nueva' ? $('#au-nueva', el).value.trim() : ent.value;
+        const body = { nombre: $('#au-nom', el).value, fecha: $('#au-fecha', el).value, entidad, tipo: $('input[name="au-tipo"]:checked', el)?.value, notas: $('#au-notas', el).value };
+        const r = nueva ? await api('/api/auditorias', { method: 'POST', body }) : await api('/api/auditorias/' + a.id, { method: 'PUT', body });
+        cerrar(); toast(nueva ? 'Auditoría creada' : 'Guardado');
+        if (nueva) location.hash = '#/auditoria/' + r.auditoria.id; else router();
+      }); };
+    },
+  });
+}
+
+async function vistaAuditoria(el, id) {
+  const d = await api('/api/auditorias/' + id);
+  const a = d.auditoria, hs = d.hallazgos;
+  const fut = a.tipo === 'futura';
+  const nomPunto = fut ? 'requerimiento' : 'hallazgo';
+  const abiertos = hs.filter(h => h.estado !== 'cerrada').length;
+  el.innerHTML = `
+    <a class="volver" href="#/auditorias">${ICO.volver}Auditorías</a>
+    <div class="encabezado"><div><div class="rc-top"><span class="mono muted">${esc(a.codigo)}</span>${tipoAud(a.tipo)}</div><h1>${esc(a.nombre)}</h1>
+      <p>${esc(a.entidad)} · ${fmtLarga(a.fecha)} · ${hs.length ? `${hs.length - abiertos} de ${hs.length} ${fut ? 'requerimientos cumplidos' : 'puntos cerrados'}` : `sin ${nomPunto}s cargados`}</p>${a.notas ? `<p class="small">${esc(a.notas)}</p>` : ''}</div>
+      <div class="acciones">${puedeRegistrar() ? `<button class="btn btn-acento" id="b-nhal">${ICO.mas}${fut ? 'Agregar requerimiento' : 'Agregar hallazgo'}</button><button class="btn" id="b-eaud">${ICO.edit}Editar</button>` : ''}
+        ${esAdmin() && !S.ro ? `<button class="btn btn-rojo" id="b-baud" title="Borrar la auditoría">${ICO.trash}</button>` : ''}</div></div>
+    ${hs.length ? `<div class="seg" id="h-filtro">${['', 'abierta', 'derivada', 'verificacion', 'cerrada'].map(e => {
+      const n = e ? hs.filter(h => h.estado === e).length : hs.length;
+      return n || !e ? `<button data-e="${e}" class="${e ? '' : 'on'}">${e ? NC_EST[e].t : 'Todos'}<b>${n}</b></button>` : '';
+    }).join('')}</div>` : ''}
+    <div id="h-lista" class="hall-lista">${hs.length ? '' : `<div class="panel vacio">Todavía no hay ${nomPunto}s.${puedeRegistrar() ? ` Tocá “${fut ? 'Agregar requerimiento' : 'Agregar hallazgo'}”.` : ''}</div>`}</div>`;
+  const pintar = (est) => {
+    $('#h-lista').innerHTML = hs.filter(h => !est || h.estado === est).map(h => `
+      <article class="hall" data-h="${h.id}" tabindex="0">
+        <div class="hall-fotos">${fotoHTML(h.foto_antes, 'Antes')}${fotoHTML(h.foto_despues, 'Después')}</div>
+        <div class="hall-cuerpo">
+          <div class="rc-top"><span class="mono muted small">${esc(h.codigo)}</span>${badgeNC(h.estado)}</div>
+          <h3>${esc(h.titulo)}</h3>
+          ${h.descripcion ? `<p class="hall-desc">${esc(h.descripcion)}</p>` : ''}
+          <div class="rc-meta"><span class="tag">${esc(h.area)}</span><span class="tag">${esc(h.clasificacion)}</span><span class="muted small">${h.avances} ${h.avances === 1 ? 'movimiento' : 'movimientos'}</span></div>
+        </div>
+      </article>`).join('');
+    cargarFotos($('#h-lista'));
+    $$('[data-h]', $('#h-lista')).forEach(c => { c.onclick = () => modalHallazgo(Number(c.dataset.h)); c.onkeydown = (e) => { if (e.key === 'Enter') c.click(); }; });
+  };
+  if (hs.length) {
+    pintar('');
+    $$('#h-filtro button').forEach(b => b.onclick = () => { $$('#h-filtro button').forEach(x => x.classList.toggle('on', x === b)); pintar(b.dataset.e); });
+  }
+  if ($('#b-nhal')) $('#b-nhal').onclick = () => modalNuevoHallazgo(a, d);
+  if ($('#b-eaud')) $('#b-eaud').onclick = async () => modalAuditoria(a, (await api('/api/auditorias')).entidades);
+  if ($('#b-baud')) $('#b-baud').onclick = async () => {
+    if (!await confirmar(`Se borra "${a.nombre}" con sus ${hs.length} ${nomPunto}s, fotos y movimientos.`, { boton: 'Borrar', peligro: true })) return;
+    try { await api('/api/auditorias/' + a.id, { method: 'DELETE' }); toast('Auditoría borrada'); location.hash = '#/auditorias'; } catch (e) { toast(e.message, true); }
+  };
+}
+
+function modalNuevoHallazgo(a, d) {
+  const fut = a.tipo === 'futura';
+  modal(`<h2>${fut ? 'Nuevo requerimiento' : 'Nuevo hallazgo'}</h2><p class="muted small" style="margin:-4px 0 12px">${esc(a.codigo)} · ${esc(a.nombre)}</p>
+    <form id="f-hal">
+      <div class="campo"><label for="h-tit">${fut ? 'Requerimiento' : 'Título del hallazgo'} *</label><input id="h-tit" required maxlength="200" placeholder="${fut ? 'Ej. Registros de control de plagas al día' : 'Ej. Burlete de puerta de cámara 2 con fisuras'}"></div>
+      <div class="campo"><label for="h-desc">Descripción y requisito de la norma</label><textarea id="h-desc" rows="3" placeholder="Qué se observó y qué pide la norma"></textarea></div>
+      <div class="fila">
+        <div class="campo"><label for="h-area">Área que lo resuelve *</label><select id="h-area">${d.areas.map(x => `<option>${esc(x)}</option>`).join('')}</select></div>
+        <div class="campo"><label for="h-clas">Clasificación</label><select id="h-clas">${d.clasificaciones.map(x => `<option>${esc(x)}</option>`).join('')}</select></div>
+      </div>
+      <div class="campo"><label>Foto del “antes” (opcional)</label>${inputFoto('h-foto', 'Sacar o elegir foto')}</div>
+      <div class="acciones" style="justify-content:flex-end"><button type="button" class="btn" data-cerrar>Cancelar</button><button class="btn btn-acento" type="submit">Guardar</button></div>
+    </form>`, {
+    alMontar: (el, cerrar) => {
+      $('[data-cerrar]', el).onclick = cerrar;
+      const foto = campoFoto(el, '#h-foto');
+      $('#f-hal', el).onsubmit = (e) => { e.preventDefault(); conBoton(e.submitter, async () => {
+        const foto_id = await foto();
+        await api(`/api/auditorias/${a.id}/hallazgos`, { method: 'POST', body: { titulo: $('#h-tit', el).value, descripcion: $('#h-desc', el).value, area: $('#h-area', el).value, clasificacion: $('#h-clas', el).value, foto_id } });
+        cerrar(); toast(fut ? 'Requerimiento cargado' : 'Hallazgo cargado'); router();
+      }); };
+    },
+  });
+}
+
+async function modalHallazgo(id) {
+  let d;
+  try { d = await api('/api/hallazgos/' + id); } catch (e) { return toast(e.message, true); }
+  const h = d.hallazgo, av = d.avances;
+  const fut = h.auditoria_tipo === 'futura';
+  const despues = [...av].reverse().find(x => x.foto_id)?.foto_id || null;
+  const estados = Object.keys(NC_EST).filter(e => e !== 'cerrada' || esAdmin());
+  const sig = h.estado === 'abierta' ? 'derivada' : h.estado === 'derivada' ? 'verificacion' : h.estado;
+  modal(`<div class="rc-top"><span class="mono muted small">${esc(h.codigo)} · ${esc(h.auditoria_codigo)} ${esc(h.auditoria)}</span>${badgeNC(h.estado)}</div>
+    <h2 style="margin-top:6px">${esc(h.titulo)}</h2>
+    ${h.descripcion ? `<p class="muted" style="white-space:pre-line">${esc(h.descripcion)}</p>` : ''}
+    <div class="rc-meta" style="margin-bottom:14px"><span class="tag">${esc(h.area)}</span><span class="tag">${esc(h.clasificacion)}</span>${h.cerrado_at ? `<span class="muted small">Cerrada por ${esc(h.cerrado_por)} el ${fmtFH(h.cerrado_at)}</span>` : ''}</div>
+    <div class="antes-despues">${fotoHTML(h.foto_antes, 'Antes')}${fotoHTML(despues, 'Después')}</div>
+    <h3 class="sub-t">Seguimiento</h3>
+    <ol class="linea">${av.map(x => `<li><span class="badge ${NC_EST[x.estado]?.c || ''}">${esc(NC_EST[x.estado]?.t || x.estado)}</span>
+      <p>${esc(x.comentario)}</p><small class="muted">${fmtFH(x.ts)} · ${esc(x.usuario || '')}${x.informa ? ` · informó ${esc(x.informa)}` : ''}</small>
+      ${x.foto_id ? `<div class="linea-foto">${fotoHTML(x.foto_id, 'Foto del avance')}</div>` : ''}</li>`).join('')}</ol>
+    ${S.ro ? '' : `<form id="f-av" class="av-form">
+      <h3 class="sub-t">Registrar avance</h3>
+      <div class="campo"><label for="av-com">Qué se hizo o qué se verificó *</label><textarea id="av-com" rows="2" required placeholder="${fut ? 'Ej. Se completaron los registros de octubre y noviembre' : 'Ej. Mantenimiento cambió el burlete y sanitizó el marco'}"></textarea></div>
+      <div class="fila">
+        <div class="campo"><label for="av-est">Nuevo estado</label><select id="av-est">${estados.map(e => `<option value="${e}" ${e === sig ? 'selected' : ''}>${NC_EST[e].t}</option>`).join('')}</select>
+          ${esAdmin() ? '' : '<p class="ayuda">El cierre lo da la Líder: dejala “Lista para verificar”.</p>'}</div>
+        <div class="campo"><label for="av-inf">Lo informó (opcional)</label><input id="av-inf" maxlength="80" placeholder="Ej. Jefe de Mantenimiento"></div>
+      </div>
+      <div class="campo"><label>Foto del avance / “después”</label>${inputFoto('av-foto', 'Sacar o elegir foto')}</div>
+      <div class="acciones" style="justify-content:space-between">
+        <span>${esAdmin() ? `<button type="button" class="btn btn-rojo" id="h-borrar" title="Borrar">${ICO.trash}</button>` : ''}<button type="button" class="btn btn-ghost" id="h-editar">${ICO.edit}Editar datos</button></span>
+        <span class="acciones"><button type="button" class="btn" data-cerrar>Cerrar</button><button class="btn btn-acento" type="submit">Guardar avance</button></span></div>
+    </form>`}
+    ${S.ro ? '<div class="acciones" style="justify-content:flex-end"><button type="button" class="btn" data-cerrar>Cerrar</button></div>' : ''}`, {
+    ancho: true, foco: false,
+    alMontar: (el, cerrar) => {
+      cargarFotos(el);
+      $$('[data-cerrar]', el).forEach(b => b.onclick = cerrar);
+      if (S.ro) return;
+      const foto = campoFoto(el, '#av-foto');
+      $('#f-av', el).onsubmit = (e) => { e.preventDefault(); conBoton(e.submitter, async () => {
+        const foto_id = await foto();
+        await api(`/api/hallazgos/${h.id}/avances`, { method: 'POST', body: { comentario: $('#av-com', el).value, estado: $('#av-est', el).value, informa: $('#av-inf', el).value, foto_id } });
+        cerrar(); toast('Avance guardado'); router();
+      }); };
+      $('#h-editar', el).onclick = () => modalEditarHallazgo(h);
+      if ($('#h-borrar', el)) $('#h-borrar', el).onclick = async () => {
+        if (!await confirmar(`Se borra "${h.titulo}" con todo su seguimiento.`, { boton: 'Borrar', peligro: true })) return;
+        try { await api('/api/hallazgos/' + h.id, { method: 'DELETE' }); toast('Borrado'); router(); } catch (err) { toast(err.message, true); }
+      };
+    },
+  });
+}
+
+async function modalEditarHallazgo(h) {
+  const d = await api('/api/auditorias/' + h.auditoria_id).catch(e => { toast(e.message, true); return null; });
+  if (!d) return;
+  modal(`<h2>Editar ${h.auditoria_tipo === 'futura' ? 'requerimiento' : 'hallazgo'}</h2>
+    <form id="f-eh">
+      <div class="campo"><label for="eh-tit">Título *</label><input id="eh-tit" required maxlength="200" value="${esc(h.titulo)}"></div>
+      <div class="campo"><label for="eh-desc">Descripción y requisito de la norma</label><textarea id="eh-desc" rows="3">${esc(h.descripcion || '')}</textarea></div>
+      <div class="fila">
+        <div class="campo"><label for="eh-area">Área que lo resuelve</label><select id="eh-area">${[...new Set([...d.areas, h.area])].map(x => `<option ${x === h.area ? 'selected' : ''}>${esc(x)}</option>`).join('')}</select></div>
+        <div class="campo"><label for="eh-clas">Clasificación</label><select id="eh-clas">${d.clasificaciones.map(x => `<option ${x === h.clasificacion ? 'selected' : ''}>${esc(x)}</option>`).join('')}</select></div>
+      </div>
+      <div class="campo"><label>Cambiar la foto del “antes”</label>${inputFoto('eh-foto', h.foto_antes ? 'Reemplazar foto' : 'Agregar foto')}</div>
+      <div class="acciones" style="justify-content:flex-end"><button type="button" class="btn" data-cerrar>Cancelar</button><button class="btn btn-acento" type="submit">Guardar</button></div>
+    </form>`, {
+    alMontar: (el, cerrar) => {
+      $('[data-cerrar]', el).onclick = cerrar;
+      const foto = campoFoto(el, '#eh-foto');
+      $('#f-eh', el).onsubmit = (e) => { e.preventDefault(); conBoton(e.submitter, async () => {
+        const nueva = await foto();
+        await api('/api/hallazgos/' + h.id, { method: 'PUT', body: { titulo: $('#eh-tit', el).value, descripcion: $('#eh-desc', el).value, area: $('#eh-area', el).value, clasificacion: $('#eh-clas', el).value, ...(nueva ? { foto_id: nueva } : {}) } });
+        cerrar(); toast('Guardado'); router();
+      }); };
+    },
+  });
+}
+
+// ---------------------------------------------------------------------------
+//  CONTROL DE RETENCIONES
+// ---------------------------------------------------------------------------
+async function vistaRetenciones(el, abrir) {
+  const d = await api('/api/retenciones');
+  const m = d.metricas;
+  el.innerHTML = `
+    <div class="encabezado"><div><h1>Control de retenciones</h1><p>Materias primas, semielaborados y productos terminados retenidos: el motivo, las acciones de cada área y si se liberan o se rechazan.</p></div>
+      <div class="acciones">${puedeRegistrar() ? `<button class="btn btn-acento" id="b-nret">${ICO.mas}Nueva retención</button>` : ''}</div></div>
+    ${segRegistros('ret')}
+    <div class="kpis kpis5">
+      <button class="kpi kpi-btn ${m.activas ? 'alerta' : ''}" data-ft="" data-fe="activos"><div class="et">Retenciones activas</div><div class="val">${m.activas}</div><div class="sub">en curso</div></button>
+      <button class="kpi kpi-btn" data-ft="Materia Prima" data-fe="activos"><div class="et">Materia prima</div><div class="val">${m.mp}</div><div class="sub">activas</div></button>
+      <button class="kpi kpi-btn" data-ft="Semielaborado" data-fe="activos"><div class="et">Semielaborado</div><div class="val">${m.semi}</div><div class="sub">activas</div></button>
+      <button class="kpi kpi-btn" data-ft="Producto Terminado" data-fe="activos"><div class="et">Producto terminado</div><div class="val">${m.pt}</div><div class="sub">activas</div></button>
+      <div class="kpi"><div class="et">Acciones pendientes</div><div class="val ${m.tareas ? 'txt-warn' : ''}">${m.tareas}</div><div class="sub">por ejecutar</div></div>
+    </div>
+    <section class="panel">
+      <div class="filtros">
+        <div class="campo ancho"><label for="r-q">Buscar</label><div class="campo-buscar">${ICO.search}<input id="r-q" placeholder="Producto, lote, motivo o responsable…" value="${esc(R.ret.q)}"></div></div>
+        <div class="campo"><label for="r-tipo">Tipo</label><select id="r-tipo"><option value="">Todos los tipos</option>${d.tipos.map(t => `<option ${t === R.ret.tipo ? 'selected' : ''}>${esc(t)}</option>`).join('')}</select></div>
+        <div class="campo"><label for="r-est">Estado</label><select id="r-est"><option value="">Todos los estados</option><option value="activos" ${R.ret.estado === 'activos' ? 'selected' : ''}>Solo activos (sin liberar)</option>${Object.entries(RET_EST).map(([k, v]) => `<option value="${k}" ${k === R.ret.estado ? 'selected' : ''}>${v.t}</option>`).join('')}</select></div>
+      </div>
+      <div id="r-lista" class="reg-grid"></div>
+    </section>`;
+  const pintar = () => {
+    const q = sinTildeR(R.ret.q);
+    const lista = d.retenciones.filter(r => (!R.ret.tipo || r.tipo === R.ret.tipo)
+      && (!R.ret.estado || (R.ret.estado === 'activos' ? !['liberado', 'rechazado'].includes(r.estado) : r.estado === R.ret.estado))
+      && (!q || sinTildeR([r.titulo, r.motivo, r.retiene, r.proximo, r.codigo].join(' ')).includes(q)));
+    $('#r-lista').innerHTML = lista.length ? lista.map(r => `
+      <article class="reg-card ret-card e-${esc(r.estado)}" data-r="${r.id}" tabindex="0">
+        <div class="rc-top"><span class="mono muted small">${esc(r.codigo)}</span><span class="tag">${esc(r.tipo)}</span>${badgeRet(r.estado)}</div>
+        <h3>${esc(r.titulo)}</h3>
+        <div class="rc-meta">Retenido el ${fmtLarga(r.fecha)}${r.retiene ? ` · ${esc(r.retiene)}` : ''}</div>
+        <p class="rc-motivo">${esc(r.motivo)}</p>
+        <div class="rc-pie">${r.pendientes ? `<span class="badge b-warn">${r.pendientes} ${r.pendientes === 1 ? 'acción pendiente' : 'acciones pendientes'}</span>` : `<span class="muted small">${r.acciones} ${r.acciones === 1 ? 'acción' : 'acciones'}</span>`}
+          <button class="btn btn-ghost btn-chico btn-wa" data-wa="${r.id}" title="Avisar por WhatsApp">${ICO.wa}WhatsApp</button></div>
+      </article>`).join('') : `<div class="vacio">${d.retenciones.length ? 'Ninguna retención coincide con el filtro.' : 'No hay retenciones cargadas.'}</div>`;
+    $$('[data-r]', $('#r-lista')).forEach(c => { c.onclick = () => modalRetencion(Number(c.dataset.r)); c.onkeydown = (e) => { if (e.key === 'Enter') c.click(); }; });
+    $$('[data-wa]', $('#r-lista')).forEach(b => b.onclick = async (e) => { e.stopPropagation(); try { avisarWhatsApp(await api('/api/retenciones/' + b.dataset.wa)); } catch (err) { toast(err.message, true); } });
+  };
+  $('#r-q').oninput = (e) => { R.ret.q = e.target.value.trim(); pintar(); };
+  $('#r-tipo').onchange = (e) => { R.ret.tipo = e.target.value; pintar(); };
+  $('#r-est').onchange = (e) => { R.ret.estado = e.target.value; pintar(); };
+  $$('.kpi-btn').forEach(b => b.onclick = () => { R.ret.tipo = b.dataset.ft; R.ret.estado = b.dataset.fe; $('#r-tipo').value = R.ret.tipo; $('#r-est').value = R.ret.estado; pintar(); });
+  if ($('#b-nret')) $('#b-nret').onclick = () => modalNuevaRetencion(d.tipos);
+  pintar();
+  if (abrir) { history.replaceState(null, '', location.pathname + location.search + '#/retenciones'); modalRetencion(Number(abrir)); }
+}
+
+function modalNuevaRetencion(tipos) {
+  modal(`<h2>Nueva retención</h2>
+    <form id="f-ret">
+      <div class="campo"><label for="rn-tit">Producto y lote *</label><input id="rn-tit" required maxlength="200" placeholder="Ej. Leche entera en polvo 25 kg · pallets 14 y 15 (lote LP-309)"></div>
+      <div class="fila">
+        <div class="campo"><label for="rn-tipo">Tipo *</label><select id="rn-tipo">${tipos.map(t => `<option>${esc(t)}</option>`).join('')}</select></div>
+        <div class="campo"><label for="rn-fecha">Fecha de retención *</label><input type="date" id="rn-fecha" required value="${hoy()}"></div>
+      </div>
+      <div class="campo"><label for="rn-mot">Motivo de la retención *</label><textarea id="rn-mot" rows="3" required placeholder="Qué se detectó, en qué control y dónde"></textarea></div>
+      <div class="fila">
+        <div class="campo"><label for="rn-ret">Persona que retiene *</label><input id="rn-ret" required maxlength="80" value="${esc(S.user.nombre)}"></div>
+        <div class="campo"><label for="rn-prox">Próximo responsable</label><input id="rn-prox" maxlength="80" placeholder="Ej. Laboratorio"></div>
+      </div>
+      <div class="campo"><label for="rn-acc">Acción inmediata requerida</label><textarea id="rn-acc" rows="2" placeholder="Ej. Tomar muestra y mandar a laboratorio (queda como acción pendiente)"></textarea></div>
+      <div class="campo"><label>Foto (opcional)</label>${inputFoto('rn-foto', 'Sacar o elegir foto')}</div>
+      <div class="acciones" style="justify-content:flex-end"><button type="button" class="btn" data-cerrar>Cancelar</button><button class="btn btn-acento" type="submit">Retener</button></div>
+    </form>`, {
+    alMontar: (el, cerrar) => {
+      $('[data-cerrar]', el).onclick = cerrar;
+      const foto = campoFoto(el, '#rn-foto');
+      $('#f-ret', el).onsubmit = (e) => { e.preventDefault(); conBoton(e.submitter, async () => {
+        const foto_id = await foto();
+        const r = await api('/api/retenciones', { method: 'POST', body: { titulo: $('#rn-tit', el).value, tipo: $('#rn-tipo', el).value, fecha: $('#rn-fecha', el).value, motivo: $('#rn-mot', el).value, retiene: $('#rn-ret', el).value, proximo: $('#rn-prox', el).value, accion_inmediata: $('#rn-acc', el).value, foto_id } });
+        cerrar(); toast('Retención cargada');
+        if (location.hash === '#/retenciones') await router();
+        else location.hash = '#/retenciones';
+        if (await confirmar('¿Querés avisar por WhatsApp ahora?', { boton: 'Avisar por WhatsApp' })) avisarWhatsApp(r);
+      }); };
+    },
+  });
+}
+
+async function modalRetencion(id) {
+  let d;
+  try { d = await api('/api/retenciones/' + id); } catch (e) { return toast(e.message, true); }
+  const r = d.retencion, acc = d.acciones;
+  const fin = ['liberado', 'rechazado'].includes(r.estado);
+  const estados = Object.keys(RET_EST).filter(e => esAdmin() || !['liberado', 'rechazado'].includes(e) || e === r.estado);
+  modal(`<div class="rc-top"><span class="mono muted small">${esc(r.codigo)}</span><span class="tag">${esc(r.tipo)}</span>${badgeRet(r.estado)}</div>
+    <h2 style="margin-top:6px">${esc(r.titulo)}</h2>
+    <p class="muted" style="white-space:pre-line;margin:4px 0 10px">${esc(r.motivo)}</p>
+    <div class="ret-datos">
+      <div><span>Retenido el</span><b>${fmtLarga(r.fecha)}</b></div>
+      <div><span>Retuvo</span><b>${esc(r.retiene || '—')}</b></div>
+      <div><span>Próximo responsable</span><b>${esc(r.proximo || '—')}</b></div>
+      ${r.cerrado_at ? `<div><span>${r.estado === 'liberado' ? 'Liberado' : 'Rechazado'} por</span><b>${esc(r.cerrado_por)} · ${fmtFH(r.cerrado_at)}</b></div>` : ''}
+    </div>
+    ${r.foto_id ? `<div class="antes-despues uno">${fotoHTML(r.foto_id, 'Foto de la retención')}</div>` : ''}
+    ${S.ro ? '' : `<div class="ret-estado"><label for="re-est">Estado general</label><div class="acciones"><select id="re-est">${estados.map(e => `<option value="${e}" ${e === r.estado ? 'selected' : ''}>${RET_EST[e].e} ${RET_EST[e].t}</option>`).join('')}</select>
+      <button class="btn btn-negro" id="re-guardar-est">Cambiar estado</button></div>${esAdmin() ? '' : '<p class="ayuda">Liberar o rechazar el lote lo hace la Líder.</p>'}</div>`}
+    <h3 class="sub-t">Acciones y seguimiento</h3>
+    <ol class="linea">${acc.map(x => `<li class="${x.estado === 'completada' ? 'hecha' : 'pend'}">
+      <div class="acc-fila">${S.ro || fin ? `<span class="acc-ck">${x.estado === 'completada' ? ICO.check : ICO.clock}</span>` : `<button class="acc-ck" data-ck="${x.id}" data-est="${x.estado === 'completada' ? 'pendiente' : 'completada'}" title="${x.estado === 'completada' ? 'Marcar pendiente' : 'Marcar hecha'}">${x.estado === 'completada' ? ICO.check : ICO.clock}</button>`}
+        <div><p>${esc(x.descripcion)}</p><small class="muted">${x.area ? `<b>${esc(x.area)}</b> · ` : ''}Resp.: ${esc(x.responsable || '—')} · ${fmtFH(x.ts)}${x.estado === 'completada' ? '' : ' · <b class="txt-warn">pendiente</b>'}</small></div></div></li>`).join('')}</ol>
+    ${S.ro || fin ? '' : `<form id="f-acc" class="av-form"><h3 class="sub-t">Agregar acción o resultado</h3>
+      <div class="campo"><label for="ac-desc">Acción a realizar / resultado *</label><textarea id="ac-desc" rows="2" required placeholder="Ej. Análisis micro: recuento dentro de especificación"></textarea></div>
+      <div class="fila">
+        <div class="campo"><label for="ac-resp">Responsable *</label><input id="ac-resp" required maxlength="80" value="${esc(S.user.nombre)}"></div>
+        <div class="campo"><label for="ac-area">Área</label><select id="ac-area">${d.areas.map(x => `<option>${esc(x)}</option>`).join('')}</select></div>
+        <div class="campo"><label for="ac-est">Estado</label><select id="ac-est"><option value="pendiente">Pendiente de ejecución</option><option value="completada">Hecha</option></select></div>
+      </div>
+      <div class="acciones" style="justify-content:flex-end"><button class="btn btn-acento" type="submit">Agregar</button></div></form>`}
+    <div class="acciones" style="justify-content:space-between;margin-top:14px">
+      <span>${esAdmin() && !S.ro ? `<button class="btn btn-rojo" id="re-borrar" title="Borrar">${ICO.trash}</button>` : ''}</span>
+      <span class="acciones"><button class="btn" id="re-wa">${ICO.wa}Avisar por WhatsApp</button><button class="btn" data-cerrar>Cerrar</button></span></div>`, {
+    ancho: true, foco: false,
+    alMontar: (el, cerrar) => {
+      cargarFotos(el);
+      $('[data-cerrar]', el).onclick = cerrar;
+      const reabrir = async () => { cerrar(); if (location.hash === '#/retenciones') await router(); modalRetencion(r.id); };
+      $('#re-wa', el).onclick = () => avisarWhatsApp(d);
+      if ($('#re-guardar-est', el)) $('#re-guardar-est', el).onclick = (e) => conBoton(e.currentTarget, async () => {
+        const estado = $('#re-est', el).value;
+        if (estado === r.estado) return toast('Ya está en ese estado');
+        if (['liberado', 'rechazado'].includes(estado) && !await confirmar(estado === 'liberado' ? `Se libera "${r.titulo}" para producción / venta.` : `Se rechaza "${r.titulo}" (decomiso).`, { boton: estado === 'liberado' ? 'Liberar' : 'Rechazar', peligro: estado === 'rechazado' })) return;
+        await api('/api/retenciones/' + r.id, { method: 'PUT', body: { estado } });
+        toast('Estado actualizado'); await reabrir();
+      });
+      $$('[data-ck]', el).forEach(b => b.onclick = () => conBoton(b, async () => {
+        await api(`/api/retenciones/${r.id}/acciones/${b.dataset.ck}`, { method: 'PUT', body: { estado: b.dataset.est } }); await reabrir();
+      }));
+      if ($('#f-acc', el)) $('#f-acc', el).onsubmit = (e) => { e.preventDefault(); conBoton(e.submitter, async () => {
+        await api(`/api/retenciones/${r.id}/acciones`, { method: 'POST', body: { descripcion: $('#ac-desc', el).value, responsable: $('#ac-resp', el).value, area: $('#ac-area', el).value, estado: $('#ac-est', el).value } });
+        toast('Acción agregada'); await reabrir();
+      }); };
+      if ($('#re-borrar', el)) $('#re-borrar', el).onclick = async () => {
+        if (!await confirmar(`Se borra la retención "${r.titulo}" con todas sus acciones.`, { boton: 'Borrar', peligro: true })) return;
+        try { await api('/api/retenciones/' + r.id, { method: 'DELETE' }); toast('Borrada'); router(); } catch (err) { toast(err.message, true); }
+      };
+    },
+  });
+}
+
+// Aviso por WhatsApp: arma el mensaje y abre WhatsApp para elegir a quién mandarlo
+function textoWhatsApp(d) {
+  const r = d.retencion, acc = d.acciones || [];
+  const est = RET_EST[r.estado] || { t: r.estado, e: '⚠️' };
+  const lineas = acc.map((x, i) => `${i + 1}. ${x.estado === 'completada' ? '✅' : '⏳'} ${x.area ? `*[${x.area}]* ` : ''}${x.descripcion}\n   👤 _Resp.: ${x.responsable || '—'}_`).join('\n');
+  return `🚨 *AVISO DE CALIDAD - PRODUCTO RETENIDO* 🚨\n━━━━━━━━━━━━━━━━━━━━\n📌 *Código:* ${r.codigo}\n📦 *Producto / lote:* ${r.titulo}\n🏷️ *Tipo:* ${r.tipo}\n📅 *Fecha de retención:* ${fmtLarga(r.fecha)}\n${est.e} *Estado:* ${est.t}\n\n⚠️ *Motivo:*\n${r.motivo}\n${r.proximo ? `\n👉 *Próximo responsable:* ${r.proximo}\n` : ''}${lineas ? `\n📋 *Acciones:*\n${lineas}\n` : ''}\n_Calidad · Lucciano's_`;
+}
+function avisarWhatsApp(d) {
+  const txt = textoWhatsApp(d);
+  modal(`<h2>Avisar por WhatsApp</h2><p class="muted small" style="margin:-4px 0 10px">Revisá el mensaje; podés cambiarlo antes de mandarlo.</p>
+    <textarea id="wa-txt" rows="12" class="wa-txt">${esc(txt)}</textarea>
+    <div class="acciones" style="justify-content:flex-end;margin-top:12px"><button class="btn" id="wa-copiar">${ICO.copy}Copiar</button><button class="btn btn-acento" id="wa-abrir">${ICO.wa}Abrir WhatsApp</button></div>`, {
+    foco: false,
+    alMontar: (el, cerrar) => {
+      $('#wa-copiar', el).onclick = async () => { try { await navigator.clipboard.writeText($('#wa-txt', el).value); toast('Mensaje copiado'); } catch { toast('No se pudo copiar: seleccionalo y copialo a mano', true); } };
+      $('#wa-abrir', el).onclick = () => { window.open('https://wa.me/?text=' + encodeURIComponent($('#wa-txt', el).value), '_blank'); cerrar(); };
+    },
+  });
 }
 
 /* ==== Celular (2026-12-09, igual en todas las apps): en el celu cada tabla pasa a tarjetas. Esto le pone a cada
