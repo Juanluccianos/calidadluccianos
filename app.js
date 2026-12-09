@@ -1934,7 +1934,8 @@ async function modalRetencion(id) {
     <h3 class="sub-t">Acciones y seguimiento</h3>
     <ol class="linea">${acc.map(x => `<li class="${x.estado === 'completada' ? 'hecha' : 'pend'}">
       <div class="acc-fila">${S.ro || fin ? `<span class="acc-ck">${x.estado === 'completada' ? ICO.check : ICO.clock}</span>` : `<button class="acc-ck" data-ck="${x.id}" data-est="${x.estado === 'completada' ? 'pendiente' : 'completada'}" title="${x.estado === 'completada' ? 'Marcar pendiente' : 'Marcar hecha'}">${x.estado === 'completada' ? ICO.check : ICO.clock}</button>`}
-        <div><p>${esc(x.descripcion)}</p><small class="muted">${x.area ? `<b>${esc(x.area)}</b> · ` : ''}Resp.: ${esc(x.responsable || '—')} · ${fmtFH(x.ts)}${x.estado === 'completada' ? '' : ' · <b class="txt-warn">pendiente</b>'}</small></div></div></li>`).join('')}</ol>
+        <div><p>${esc(x.descripcion)}</p><small class="muted">${x.area ? `<b>${esc(x.area)}</b> · ` : ''}Resp.: ${esc(x.responsable || '—')} · ${fmtFH(x.ts)}${x.estado === 'completada' ? '' : ' · <b class="txt-warn">pendiente</b>'}</small>
+          ${x.foto_id ? `<div class="linea-foto">${fotoHTML(x.foto_id, 'Foto')}</div>` : ''}</div></div></li>`).join('')}</ol>
     ${S.ro || fin ? '' : `<form id="f-acc" class="av-form"><h3 class="sub-t">Agregar acción o resultado</h3>
       <div class="campo"><label for="ac-desc">Acción a realizar / resultado *</label><textarea id="ac-desc" rows="2" required placeholder="Ej. Análisis micro: recuento dentro de especificación"></textarea></div>
       <div class="fila">
@@ -1942,6 +1943,7 @@ async function modalRetencion(id) {
         <div class="campo"><label for="ac-area">Área</label><select id="ac-area">${d.areas.map(x => `<option>${esc(x)}</option>`).join('')}</select></div>
         <div class="campo"><label for="ac-est">Estado</label><select id="ac-est"><option value="pendiente">Pendiente de ejecución</option><option value="completada">Hecha</option></select></div>
       </div>
+      <div class="campo"><label>Foto (opcional)</label>${inputFoto('ac-foto', 'Sacar o elegir foto')}</div>
       <div class="acciones" style="justify-content:flex-end"><button class="btn btn-acento" type="submit">Agregar</button></div></form>`}
     <div class="acciones" style="justify-content:space-between;margin-top:14px">
       <span>${esAdmin() && !S.ro ? `<button class="btn btn-rojo" id="re-borrar" title="Borrar">${ICO.trash}</button>` : ''}</span>
@@ -1962,8 +1964,10 @@ async function modalRetencion(id) {
       $$('[data-ck]', el).forEach(b => b.onclick = () => conBoton(b, async () => {
         await api(`/api/retenciones/${r.id}/acciones/${b.dataset.ck}`, { method: 'PUT', body: { estado: b.dataset.est } }); await reabrir();
       }));
+      const fotoAcc = $('#ac-foto', el) ? campoFoto(el, '#ac-foto') : null;
       if ($('#f-acc', el)) $('#f-acc', el).onsubmit = (e) => { e.preventDefault(); conBoton(e.submitter, async () => {
-        await api(`/api/retenciones/${r.id}/acciones`, { method: 'POST', body: { descripcion: $('#ac-desc', el).value, responsable: $('#ac-resp', el).value, area: $('#ac-area', el).value, estado: $('#ac-est', el).value } });
+        const foto_id = await fotoAcc();
+        await api(`/api/retenciones/${r.id}/acciones`, { method: 'POST', body: { descripcion: $('#ac-desc', el).value, responsable: $('#ac-resp', el).value, area: $('#ac-area', el).value, estado: $('#ac-est', el).value, foto_id } });
         toast('Acción agregada'); await reabrir();
       }); };
       if ($('#re-borrar', el)) $('#re-borrar', el).onclick = async () => {
