@@ -1014,7 +1014,7 @@ async function vistaEquipo(el) {
     </section>
     <p class="ayuda" style="margin:10px 4px 22px">Para que alguien vea su puesto, además tiene que tener acceso a <b>Calidad</b> en "Administrar usuarios" del portal (rol <b>Equipo</b>; la Líder, rol <b>Admin</b>). Si dos personas comparten puesto, separá los mails con coma.</p>
     ${ro ? '' : `<section class="panel"><div class="panel-titulo"><h2>Datos</h2></div><div class="panel-pad datos-acc">
-      <div><b>Cerrar el día</b><p class="muted small">Saca del tablero las tareas resueltas (siguen en el Historial). Las resueltas hace más de una semana salen solas.</p><button class="btn" id="b-archivar">${ICO.archive}Archivar resueltas</button></div>
+      <div><b>Cerrar el día</b><p class="muted small">Saca del tablero las tareas resueltas (siguen en el Historial). Las resueltas hace más de una semana se quitan automáticamente.</p><button class="btn" id="b-archivar">${ICO.archive}Archivar resueltas</button></div>
       <div><b>Traer el tablero anterior</b><p class="muted small">En el tablero viejo (Google Sites), "Rutina &amp; Datos" → "Respaldo completo JSON". Subí acá ese archivo: se cargan sus tareas.</p><label class="btn">${ICO.upload}Subir respaldo JSON<input type="file" accept=".json,application/json" id="f-json" hidden></label></div>
     </div></section>`}`;
 
@@ -1278,7 +1278,7 @@ function modalCargaRapida() {
     <p class="muted" style="margin:-6px 0 12px">Cargá pendientes al instante, sin estimar tiempos: el tiempo real se anota al cerrarlos.</p>
     <div class="tabs cr-tabs"><button class="activo" data-tab="texto">Texto libre / dictado</button><button data-tab="grilla">Fila por fila</button></div>
     <div data-panel="texto" class="cr-panel">
-      <p class="ayuda">Una tarea por renglón (sirve pegar notas de WhatsApp o dictar). Se detecta sola la <b>urgencia</b> (crítica, urgente, alta, baja), la <b>fecha</b> (hoy, mañana, viernes…), el <b>proceso</b>${esAdmin() ? ' y el <b>responsable</b> (insp1, insp2, poes, lab, analista, reg, líder o el nombre corto del puesto)' : ''}. <button type="button" class="btn-link" id="cr-ej">Ver un ejemplo</button></p>
+      <p class="ayuda">Una tarea por renglón (sirve pegar notas de WhatsApp o dictar). Se detecta automáticamente la <b>urgencia</b> (crítica, urgente, alta, baja), la <b>fecha</b> (hoy, mañana, viernes…), el <b>proceso</b>${esAdmin() ? ' y el <b>responsable</b> (insp1, insp2, poes, lab, analista, reg, líder o el nombre corto del puesto)' : ''}. <button type="button" class="btn-link" id="cr-ej">Ver un ejemplo</button></p>
       <textarea id="cr-txt" rows="5" class="mono-suave" placeholder="Auditar línea de bombones y temple de chocolate hoy urgente insp1&#10;Validar ficha técnica pistachos para el viernes regulatorios&#10;Controlar ATP tanque pasteurizador mañana poes"></textarea>
       <div class="acciones" style="justify-content:flex-end;margin-top:10px"><button type="button" class="btn btn-negro" id="cr-leer">${ICO.search}Procesar y revisar</button></div>
     </div>
@@ -1508,7 +1508,7 @@ async function vistaGuia(el) {
       <h2 style="margin-bottom:10px">Control de retenciones</h2>
       <p><b>Retener:</b> producto y lote, tipo, motivo y quién retiene. La acción inmediata queda como pendiente.</p>
       <p><b>Seguimiento:</b> cada área suma sus acciones o resultados (laboratorio, producción, depósito) y se van tildando.</p>
-      <p><b>Liberar o rechazar</b> el lote lo hace <b>la Líder</b>. Con “Avisar por WhatsApp” se arma el mensaje con todo el detalle para mandarlo al grupo.</p>
+      <p><b>Liberar o rechazar</b> el lote lo hace <b>la Líder</b>. Con “Avisar por WhatsApp” se arma el mensaje con todo el detalle para enviarlo al grupo.</p>
     </div></div>
     <div class="panel panel-pad guia-txt" style="margin-top:16px"><p><b>Buscar:</b> <kbd>Ctrl</kbd> <kbd>K</kbd> desde cualquier pantalla (tarea, lote o línea). <b>¿Dudas?</b> Escribile a la Líder de Calidad.</p></div>`;
 }
@@ -1894,7 +1894,7 @@ function modalNuevaRetencion(tipos) {
         <div class="campo"><label for="rn-ret">Persona que retiene *</label><input id="rn-ret" required maxlength="80" value="${esc(S.user.nombre)}"></div>
         <div class="campo"><label for="rn-prox">Próximo responsable</label><input id="rn-prox" maxlength="80" placeholder="Ej. Laboratorio"></div>
       </div>
-      <div class="campo"><label for="rn-acc">Acción inmediata requerida</label><textarea id="rn-acc" rows="2" placeholder="Ej. Tomar muestra y mandar a laboratorio (queda como acción pendiente)"></textarea></div>
+      <div class="campo"><label for="rn-acc">Acción inmediata requerida</label><textarea id="rn-acc" rows="2" placeholder="Ej. Tomar muestra y enviar a laboratorio (queda como acción pendiente)"></textarea></div>
       <div class="campo"><label>Foto (opcional)</label>${inputFoto('rn-foto', 'Sacar o elegir foto')}</div>
       <div class="acciones" style="justify-content:flex-end"><button type="button" class="btn" data-cerrar>Cancelar</button><button class="btn btn-acento" type="submit">Retener</button></div>
     </form>`, {
@@ -1987,7 +1987,7 @@ function textoWhatsApp(d) {
 }
 function avisarWhatsApp(d) {
   const txt = textoWhatsApp(d);
-  modal(`<h2>Avisar por WhatsApp</h2><p class="muted small" style="margin:-4px 0 10px">Revisá el mensaje; podés cambiarlo antes de mandarlo.</p>
+  modal(`<h2>Avisar por WhatsApp</h2><p class="muted small" style="margin:-4px 0 10px">Revisá el mensaje; podés modificarlo antes de enviarlo.</p>
     <textarea id="wa-txt" rows="12" class="wa-txt">${esc(txt)}</textarea>
     <div class="acciones" style="justify-content:flex-end;margin-top:12px"><button class="btn" id="wa-copiar">${ICO.copy}Copiar</button><button class="btn btn-acento" id="wa-abrir">${ICO.wa}Abrir WhatsApp</button></div>`, {
     foco: false,
