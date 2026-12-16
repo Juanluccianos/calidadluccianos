@@ -560,11 +560,19 @@ function sinPuesto() {
 }
 
 // Acciones sobre tareas (botones con data-acc en cualquier pantalla)
+// 1.3.3: el cambio se ve al instante y se guarda por detrás; si el servidor lo rechaza, la tarea vuelve a como estaba
 async function guardarTarea(id, cambios, { msg } = {}) {
-  const r = await api('/api/tareas/' + id, { method: 'PUT', body: cambios });
-  aplicar(r.tarea); repintar();
+  const t = tareaPorId(id), antes = t ? { ...t } : null;
+  if (t) { Object.assign(t, cambios); repintar(); }
   if (msg) toast(msg);
-  return r.tarea;
+  try {
+    const r = await api('/api/tareas/' + id, { method: 'PUT', body: cambios });
+    aplicar(r.tarea); repintar();
+    return r.tarea;
+  } catch (e) {
+    if (t && antes) { for (const k of Object.keys(t)) delete t[k]; Object.assign(t, antes); repintar(); }
+    throw new Error('No se guardó: ' + e.message);
+  }
 }
 const tareaPorId = (id) => (S.data?.tareas || []).find(t => t.id === Number(id));
 
