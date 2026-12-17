@@ -1283,3 +1283,6 @@ html, body { touch-action: manipulation; }
   table.tcelu > tbody > tr > td > div, table.tcelu > tbody > tr > td > small, table.tcelu > tbody > tr > td > p { flex: 1 1 100%; }
   table.tcelu > tbody > tr > td > * { min-width: 0; }
 }
+
+/* 1.4.0 · fecha objetivo de hallazgos vencida */
+.tag.tag-vencida { color: var(--neg); border-color: color-mix(in srgb, var(--neg) 45%, var(--line)); }
