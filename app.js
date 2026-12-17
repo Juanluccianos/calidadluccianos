@@ -1772,20 +1772,41 @@ function modalNuevoHallazgo(a, d) {
     <form id="f-hal">
       <div class="campo"><label for="h-tit">${fut ? 'Requerimiento' : 'Título del hallazgo'} *</label><input id="h-tit" required maxlength="200" placeholder="${fut ? 'Ej. Registros de control de plagas al día' : 'Ej. Burlete de puerta de cámara 2 con fisuras'}"></div>
       <div class="campo"><label for="h-desc">Descripción y requisito de la norma</label><textarea id="h-desc" rows="3" placeholder="Qué se observó y qué pide la norma"></textarea></div>
-      <div class="campo"><label>Áreas que lo resuelven * <span class="muted">(una o varias)</span></label>${chipsArea(d, [], 'h')}</div>
+      ${fut ? '' : `<div class="campo"><label class="chip-ck inm-ck"><input type="checkbox" id="h-inm"><span><b>Corrección inmediata</b>: se resolvió en el momento, no se deriva a ningún área</span></label></div>`}
+      <div class="campo" id="h-areas-c"><label>Áreas que lo resuelven * <span class="muted">(una o varias)</span></label>${chipsArea(d, [], 'h')}</div>
+      <div class="campo" id="h-corr-c" hidden><label for="h-corr">Qué se hizo en el momento *</label><textarea id="h-corr" rows="2" placeholder="Ej. Se secó el sector con un colaborador de limpieza"></textarea></div>
       <div class="fila">
         <div class="campo"><label for="h-clas">Clasificación</label><select id="h-clas">${d.clasificaciones.map(x => `<option>${esc(x)}</option>`).join('')}</select></div>
-        <div class="campo"><label for="h-obj" title="Fecha de realización objetivo">Fecha objetivo</label><input type="date" id="h-obj"></div>
+        <div class="campo" id="h-obj-c"><label for="h-obj" title="Fecha de realización objetivo">Fecha objetivo</label><input type="date" id="h-obj"></div>
       </div>
-      <div class="campo"><label>Foto del “antes” (opcional)</label>${inputFoto('h-foto', 'Sacar o elegir foto')}</div>
+      <div class="fila fila-area">
+        <div class="campo"><label>Foto del “antes” (opcional)</label>${inputFoto('h-foto', 'Sacar o elegir foto')}</div>
+        <div class="campo" id="h-foto2-c" hidden><label>Foto del “después” (opcional)</label>${inputFoto('h-foto2', 'Sacar o elegir foto')}</div>
+      </div>
+      <p class="ayuda" id="h-inm-ayuda" hidden>${esAdmin() ? 'Queda cerrada por Calidad al guardar.' : 'Queda “Lista para verificar”: la cierra la Líder.'}</p>
       <div class="acciones" style="justify-content:flex-end"><button type="button" class="btn" data-cerrar>Cancelar</button><button class="btn btn-acento" type="submit">Guardar</button></div>
     </form>`, {
     alMontar: (el, cerrar) => {
       $('[data-cerrar]', el).onclick = cerrar;
       const foto = campoFoto(el, '#h-foto');
-      $('#f-hal', el).onsubmit = (e) => { e.preventDefault(); if (!areasElegidas(el, 'h').length) { toast('Elegí al menos un área que lo resuelva.'); return; } conBoton(e.submitter, async () => {
+      const foto2 = campoFoto(el, '#h-foto2');
+      // 1.7.0: corrección inmediata: en vez de áreas y fecha objetivo, qué se hizo y la foto del después
+      const inm = () => !!$('#h-inm', el)?.checked;
+      if ($('#h-inm', el)) $('#h-inm', el).onchange = () => {
+        const on = inm();
+        $('#h-areas-c', el).hidden = on; $('#h-obj-c', el).hidden = on;
+        $('#h-corr-c', el).hidden = !on; $('#h-foto2-c', el).hidden = !on; $('#h-inm-ayuda', el).hidden = !on;
+        if (on) $('#h-corr', el).focus();
+      };
+      $('#f-hal', el).onsubmit = (e) => { e.preventDefault();
+        if (inm() && !$('#h-corr', el).value.trim()) { toast('Contá qué se hizo en el momento.'); $('#h-corr', el).focus(); return; }
+        if (!inm() && !areasElegidas(el, 'h').length) { toast('Elegí al menos un área que lo resuelva.'); return; }
+        conBoton(e.submitter, async () => {
         const foto_id = await foto();
-        await api(`/api/auditorias/${a.id}/hallazgos`, { method: 'POST', body: { titulo: $('#h-tit', el).value, descripcion: $('#h-desc', el).value, areas: areasElegidas(el, 'h'), clasificacion: $('#h-clas', el).value, fecha_objetivo: $('#h-obj', el).value || null, foto_id } });
+        const foto_despues_id = inm() ? await foto2() : null;
+        await api(`/api/auditorias/${a.id}/hallazgos`, { method: 'POST', body: inm()
+          ? { titulo: $('#h-tit', el).value, descripcion: $('#h-desc', el).value, inmediata: true, correccion: $('#h-corr', el).value, clasificacion: $('#h-clas', el).value, foto_id, foto_despues_id }
+          : { titulo: $('#h-tit', el).value, descripcion: $('#h-desc', el).value, areas: areasElegidas(el, 'h'), clasificacion: $('#h-clas', el).value, fecha_objetivo: $('#h-obj', el).value || null, foto_id } });
         cerrar(); toast(fut ? 'Requerimiento cargado' : 'Hallazgo cargado'); router();
       }); };
     },

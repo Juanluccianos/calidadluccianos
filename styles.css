@@ -1303,3 +1303,8 @@ html, body { touch-action: manipulation; }
 .av-lista { margin-top: 2px; white-space: normal; line-height: 1.25; padding: 8px 12px; }
 @media (max-width: 560px) { .areas-avance li { flex-wrap: wrap; } .areas-avance li .muted { width: 100%; padding-left: 30px; white-space: normal; } }
 @media (max-width: 560px) { .fila.fila-area { grid-template-columns: 1fr; display: grid; gap: 0; } .fila.fila-area .lbl-vacio { display: none; } .av-lista { width: 100%; } }
+
+/* 1.7.0 · corrección inmediata */
+.campo[hidden], .ayuda[hidden] { display: none !important; }
+.inm-ck { display: flex; width: 100%; padding: 10px 12px; border-radius: var(--r-sm, 10px); white-space: normal; line-height: 1.35; font-size: 13.5px; }
+.inm-ck input { margin-top: 1px; flex: none; }
