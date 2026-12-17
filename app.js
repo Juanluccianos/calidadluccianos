@@ -108,6 +108,31 @@ const rapidaEnCurso = new Set();
 let rapidaRedibujo = null;
 function rapidaClave(path) { let u = ''; try { u = localStorage.getItem('herr_uid') || ''; } catch (e) { /* sin storage */ } return 'rapida:' + u + ':' + path; }
 function rapidaGuardar(k, d) { try { localStorage.setItem(k, JSON.stringify({ at: Date.now(), data: d })); } catch (e) { /* sin lugar: se ignora */ } }
+// ---------------------------------------------------------------------------
+//  Personas: nombre y apellido (como está cargado en el portal) en vez del mail. Se guarda en el
+//  navegador para que las pantallas abran al instante y se renueva por atrás al entrar.
+// ---------------------------------------------------------------------------
+const PERSONAS_K = 'personas_v1:' + location.host;
+let PERSONAS = (() => { try { return JSON.parse(localStorage.getItem(PERSONAS_K) || '{}') || {}; } catch (e) { return {}; } })();
+function persona(x) {
+  const s = String(x ?? '').trim();
+  if (!s) return '';
+  if (!s.includes('@')) return s === 'sistema' ? 'Sistema' : s;
+  const e = s.toLowerCase().replace(/#reemplazado-\d+$/, '');
+  if (PERSONAS[e]) return PERSONAS[e];
+  const yo = S.user;
+  if (yo && String(yo.email || '').toLowerCase() === e && yo.nombre && !String(yo.nombre).includes('@')) return yo.nombre;
+  return e.split('@')[0];
+}
+function cargarPersonas(alCambiar) {
+  return api('/api/personas').then(r => {
+    const nuevo = (r && r.personas) || {};
+    const cambio = JSON.stringify(nuevo) !== JSON.stringify(PERSONAS);
+    PERSONAS = nuevo;
+    try { localStorage.setItem(PERSONAS_K, JSON.stringify(nuevo)); } catch (e) { /* sin lugar */ }
+    if (cambio && alCambiar) alCambiar();
+  }).catch(() => null);
+}
 async function api(path, opts = {}) {
   const metodo = String(opts.method || 'GET').toUpperCase();
   if (metodo !== 'GET') {
@@ -316,7 +341,7 @@ function chipsParticipantes(t) {
   if (!ps.length) return '';
   return `<span class="part" title="También participan: ${esc(ps.map(p => p.corto).join(', '))}">+ ${ps.map(p => avatarPuesto(p, true)).join('')}</span>`;
 }
-const quienTildo = (c) => c.hecho && c.por ? `<small class="ck-por">${esc(String(c.por).split(' ')[0])}</small>` : '';
+const quienTildo = (c) => c.hecho && c.por ? `<small class="ck-por" title="${esc(persona(c.por))}">${esc(persona(c.por))}</small>` : '';
 const puedeCargar = () => !S.ro && (esAdmin() || S.mios.length > 0);
 
 function stats(pid) {
@@ -537,6 +562,8 @@ async function iniciar() {
   try {
     const r = await api('/api/yo');
     S.user = r.usuario; S.ro = !!r.usuario.solo_lectura; S.mios = r.mis_puestos || []; S.vis = r.ver_puestos || S.mios;
+    const sinNombres = !Object.keys(PERSONAS).length;
+    cargarPersonas(() => { if (sinNombres && S.data && $('#modal').hidden) router(); });
     await cargarDatos(true);
     cargarResumenReg();
   } catch (e) { if (S.token) { $('#app').innerHTML = `<div class="vacio"><span class="grande">No se pudo conectar</span>${esc(e.message)}<p><button class="btn btn-acento" onclick="location.reload()">Reintentar</button></p></div>`; } return; }
@@ -1153,7 +1180,7 @@ function modalTarea(t, def = {}) {
       <div class="campo"><label for="t-ck">Checklist (un punto por renglón)</label><textarea id="t-ck" rows="3" placeholder="Tomar muestra&#10;Cargar planilla&#10;Validar con la Líder" ${dis}>${esc((x.checklist || []).map(c => c.texto).join('\n'))}</textarea></div>
       <div class="campo"><label for="t-notas">Notas técnicas / observaciones</label><textarea id="t-notas" rows="2" placeholder="Lote, línea, normativa, bloqueos…" ${dis}>${esc(x.notas || '')}</textarea></div>
       ${x.cierre_nota ? `<div class="cierre-nota"><b>Comentario de cierre:</b> ${esc(x.cierre_nota)}</div>` : ''}
-      ${nueva ? '' : `<p class="ayuda">Cargada ${fmtFH(x.creado_at)}${x.creado_por ? ' por ' + esc(x.creado_por) : ''}${x.resuelto_at ? ` · cerrada ${fmtFH(x.resuelto_at)}` : ''} · <button type="button" class="btn-link" id="t-hist">Ver movimientos</button></p><div id="t-hist-c"></div>`}
+      ${nueva ? '' : `<p class="ayuda">Cargada ${fmtFH(x.creado_at)}${x.creado_por ? ' por ' + esc(persona(x.creado_por)) : ''}${x.resuelto_at ? ` · cerrada ${fmtFH(x.resuelto_at)}` : ''} · <button type="button" class="btn-link" id="t-hist">Ver movimientos</button></p><div id="t-hist-c"></div>`}
       <div class="acciones" style="justify-content:space-between;margin-top:16px">
         <span>${!nueva && toca && esAdmin() ? `<button type="button" class="btn btn-rojo" id="t-borrar">${ICO.trash}Borrar</button>` : ''}</span>
         <span class="acciones">${toca ? `<button type="button" class="btn" data-cerrar>Cancelar</button><button class="btn btn-acento" type="submit">${nueva ? 'Guardar y asignar' : 'Guardar'}</button>` : '<button type="button" class="btn" data-cerrar>Cerrar</button>'}</span>
@@ -1181,7 +1208,7 @@ function modalTarea(t, def = {}) {
         c.innerHTML = '<span class="cargando"></span>';
         try {
           const h = (await api(`/api/tareas/${x.id}/historial`)).historial || [];
-          c.innerHTML = h.length ? `<ul class="movs">${h.map(m => `<li><span class="mono">${fmtFH(m.ts)}</span> <b>${esc(m.quien || '')}</b> ${esc(m.accion)}${m.detalle ? ': ' + esc(m.detalle) : ''}</li>`).join('')}</ul>` : '<p class="muted small">Sin movimientos registrados.</p>';
+          c.innerHTML = h.length ? `<ul class="movs">${h.map(m => `<li><span class="mono">${fmtFH(m.ts)}</span> <b>${esc(persona(m.quien))}</b> ${esc(m.accion)}${m.detalle ? ': ' + esc(m.detalle) : ''}</li>`).join('')}</ul>` : '<p class="muted small">Sin movimientos registrados.</p>';
         } catch (err) { c.innerHTML = `<p class="txt-neg small">${esc(err.message)}</p>`; }
       };
       if ($('#t-borrar', el)) $('#t-borrar', el).onclick = async () => {
@@ -1552,7 +1579,7 @@ async function vistaGuia(el) {
 }
 async function vistaMiCuenta(el) {
   const u = S.user || {};
-  el.innerHTML = `<div class="encabezado"><div><h1>Mi cuenta</h1><p>${esc(u.email || '')}${S.mios && S.mios.length ? ' · ' + esc(S.mios.map(nombrePuesto).join(', ')) : ''}</p></div></div>
+  el.innerHTML = `<div class="encabezado"><div><h1>Mi cuenta</h1><p>${esc(persona(u.email) || u.nombre || '')} · ${esc(u.email || '')}${S.mios && S.mios.length ? ' · ' + esc(S.mios.map(nombrePuesto).join(', ')) : ''}</p></div></div>
     <div class="panel panel-pad" style="max-width:560px"><h2 style="margin-bottom:12px">Usuario y contraseña</h2>
       <p class="muted">Usás el mismo usuario en todas las herramientas de Lucciano's. La contraseña y los permisos se manejan desde el portal.</p>
       <a class="btn btn-negro" href="${PORTAL}" style="text-decoration:none">Ir al portal</a></div>`;
@@ -1826,14 +1853,14 @@ async function modalHallazgo(id) {
   modal(`<div class="rc-top"><span class="mono muted small">${esc(h.codigo)} · ${esc(h.auditoria_codigo)} ${esc(h.auditoria)}</span>${badgeNC(h.estado)}</div>
     <h2 style="margin-top:6px">${esc(h.titulo)}</h2>
     ${h.descripcion ? `<p class="muted" style="white-space:pre-line">${esc(h.descripcion)}</p>` : ''}
-    <div class="rc-meta" style="margin-bottom:14px">${tagsArea(h)}<span class="tag">${esc(h.clasificacion)}</span>${tagObjetivo(h)}${h.cerrado_at ? `<span class="muted small">Cerrada por ${esc(h.cerrado_por)} el ${fmtFH(h.cerrado_at)}</span>` : ''}</div>
+    <div class="rc-meta" style="margin-bottom:14px">${tagsArea(h)}<span class="tag">${esc(h.clasificacion)}</span>${tagObjetivo(h)}${h.cerrado_at ? `<span class="muted small">Cerrada por ${esc(persona(h.cerrado_por))} el ${fmtFH(h.cerrado_at)}</span>` : ''}</div>
     <div class="antes-despues">${fotoHTML(h.foto_antes, 'Antes')}${fotoHTML(despues, 'Después')}</div>
     ${multi ? `<h3 class="sub-t">Áreas a cargo</h3><ul class="areas-avance">${h.areas.map(a => { const fin = [...av].reverse().find(x => x.area === a && x.area_lista === 1);
       return `<li class="${listas.includes(a) ? 'ok' : ''}"><span class="aa-ico">${listas.includes(a) ? '✓' : '○'}</span><b>${esc(a)}</b><span class="muted small">${listas.includes(a) ? `Terminó su parte${fin ? ' · ' + fmtFH(fin.ts) : ''}` : 'Pendiente'}</span></li>`; }).join('')}</ul>` : ''}
     <h3 class="sub-t">Seguimiento</h3>
     <ol class="linea">${av.map(x => `<li><span class="badge ${NC_EST[x.estado]?.c || ''}">${esc(NC_EST[x.estado]?.t || x.estado)}</span>
       ${x.area ? `<span class="tag${x.area_lista === 1 ? ' tag-ok' : ''}">${x.area_lista === 1 ? '✓ ' : ''}${esc(x.area)}${x.area_lista === 1 ? ' terminó su parte' : x.area_lista === 0 ? ' vuelve a pendiente' : ''}</span>` : ''}
-      <p>${esc(x.comentario)}</p><small class="muted">${fmtFH(x.ts)} · ${esc(x.usuario || '')}${x.informa ? ` · informó ${esc(x.informa)}` : ''}</small>
+      <p>${esc(x.comentario)}</p><small class="muted">${fmtFH(x.ts)} · ${esc(persona(x.usuario))}${x.informa ? ` · informó ${esc(x.informa)}` : ''}</small>
       ${x.foto_id ? `<div class="linea-foto">${fotoHTML(x.foto_id, 'Foto del avance')}</div>` : ''}</li>`).join('')}</ol>
     ${S.ro ? '' : `<form id="f-av" class="av-form">
       <h3 class="sub-t">Registrar avance</h3>
@@ -2005,7 +2032,7 @@ async function modalRetencion(id) {
       <div><span>Retenido el</span><b>${fmtLarga(r.fecha)}</b></div>
       <div><span>Retuvo</span><b>${esc(r.retiene || '—')}</b></div>
       <div><span>Próximo responsable</span><b>${esc(r.proximo || '—')}</b></div>
-      ${r.cerrado_at ? `<div><span>${r.estado === 'liberado' ? 'Liberado' : 'Rechazado'} por</span><b>${esc(r.cerrado_por)} · ${fmtFH(r.cerrado_at)}</b></div>` : ''}
+      ${r.cerrado_at ? `<div><span>${r.estado === 'liberado' ? 'Liberado' : 'Rechazado'} por</span><b>${esc(persona(r.cerrado_por))} · ${fmtFH(r.cerrado_at)}</b></div>` : ''}
     </div>
     ${r.foto_id ? `<div class="antes-despues uno">${fotoHTML(r.foto_id, 'Foto de la retención')}</div>` : ''}
     ${S.ro ? '' : `<div class="ret-estado"><label for="re-est">Estado general</label><div class="acciones"><select id="re-est">${estados.map(e => `<option value="${e}" ${e === r.estado ? 'selected' : ''}>${RET_EST[e].e} ${RET_EST[e].t}</option>`).join('')}</select>
