@@ -252,12 +252,16 @@ function alternarTema() {
 const diaAR = (n = 0) => new Date(Date.now() - 3 * 3600e3 + n * 864e5).toISOString().slice(0, 10);
 const hoy = () => diaAR(0);
 // 1.4.0: opciones de "Área que lo resuelve" (puestos de Calidad primero, después las otras áreas)
-const opcionesArea = (d, actual) => {
-  const grupos = d.areas_grupos?.length ? d.areas_grupos.map(g => ({ ...g })) : [{ grupo: '', areas: d.areas || [] }];
-  if (actual && !grupos.some(g => g.areas.includes(actual))) grupos.push({ grupo: 'Anterior', areas: [actual] });
-  const op = (x) => `<option ${x === actual ? 'selected' : ''}>${esc(x)}</option>`;
-  return grupos.filter(g => g.areas.length).map(g => g.grupo ? `<optgroup label="${esc(g.grupo)}">${g.areas.map(op).join('')}</optgroup>` : g.areas.map(op).join('')).join('');
+// 1.5.0: varias áreas a cargo de un hallazgo (chips tildables, agrupados: Calidad / Otras áreas)
+const chipsArea = (d, elegidas, pre) => {
+  const grupos = d.areas_grupos?.length ? d.areas_grupos.map(g => ({ ...g, areas: [...g.areas] })) : [{ grupo: '', areas: [...(d.areas || [])] }];
+  const sueltas = (elegidas || []).filter(x => !grupos.some(g => g.areas.includes(x)));
+  if (sueltas.length) grupos.push({ grupo: 'Anterior', areas: sueltas });
+  return grupos.filter(g => g.areas.length).map(g => `<div class="areas-grupo">${g.grupo ? `<small class="muted">${esc(g.grupo)}</small>` : ''}<div class="chips">${g.areas.map(x =>
+    `<label class="chip-ck"><input type="checkbox" data-area-${pre} value="${esc(x)}" ${(elegidas || []).includes(x) ? 'checked' : ''}>${esc(x)}</label>`).join('')}</div></div>`).join('');
 };
+const areasElegidas = (el, pre) => $$(`[data-area-${pre}]:checked`, el).map(x => x.value);
+const tagsArea = (h) => (h.areas?.length ? h.areas : [h.area]).filter(Boolean).map(a => `<span class="tag">${esc(a)}</span>`).join('');
 // Fecha objetivo de un hallazgo: vencida en rojo mientras no esté cerrado
 const tagObjetivo = (h) => {
   if (!h.fecha_objetivo) return '';
@@ -1734,7 +1738,7 @@ async function vistaAuditoria(el, id) {
           <div class="rc-top"><span class="mono muted small">${esc(h.codigo)}</span>${badgeNC(h.estado)}</div>
           <h3>${esc(h.titulo)}</h3>
           ${h.descripcion ? `<p class="hall-desc">${esc(h.descripcion)}</p>` : ''}
-          <div class="rc-meta"><span class="tag">${esc(h.area)}</span><span class="tag">${esc(h.clasificacion)}</span>${tagObjetivo(h)}<span class="muted small">${h.avances} ${h.avances === 1 ? 'movimiento' : 'movimientos'}</span></div>
+          <div class="rc-meta">${tagsArea(h)}<span class="tag">${esc(h.clasificacion)}</span>${tagObjetivo(h)}<span class="muted small">${h.avances} ${h.avances === 1 ? 'movimiento' : 'movimientos'}</span></div>
         </div>
       </article>`).join('');
     cargarFotos($('#h-lista'));
@@ -1758,22 +1762,20 @@ function modalNuevoHallazgo(a, d) {
     <form id="f-hal">
       <div class="campo"><label for="h-tit">${fut ? 'Requerimiento' : 'Título del hallazgo'} *</label><input id="h-tit" required maxlength="200" placeholder="${fut ? 'Ej. Registros de control de plagas al día' : 'Ej. Burlete de puerta de cámara 2 con fisuras'}"></div>
       <div class="campo"><label for="h-desc">Descripción y requisito de la norma</label><textarea id="h-desc" rows="3" placeholder="Qué se observó y qué pide la norma"></textarea></div>
+      <div class="campo"><label>Áreas que lo resuelven * <span class="muted">(una o varias)</span></label>${chipsArea(d, [], 'h')}</div>
       <div class="fila">
-        <div class="campo"><label for="h-area">Área que lo resuelve *</label><select id="h-area">${opcionesArea(d)}</select></div>
         <div class="campo"><label for="h-clas">Clasificación</label><select id="h-clas">${d.clasificaciones.map(x => `<option>${esc(x)}</option>`).join('')}</select></div>
-      </div>
-      <div class="fila">
         <div class="campo"><label for="h-obj" title="Fecha de realización objetivo">Fecha objetivo</label><input type="date" id="h-obj" min="${hoy()}"></div>
-        <div class="campo"><label>Foto del “antes” (opcional)</label>${inputFoto('h-foto', 'Sacar o elegir foto')}</div>
       </div>
+      <div class="campo"><label>Foto del “antes” (opcional)</label>${inputFoto('h-foto', 'Sacar o elegir foto')}</div>
       <div class="acciones" style="justify-content:flex-end"><button type="button" class="btn" data-cerrar>Cancelar</button><button class="btn btn-acento" type="submit">Guardar</button></div>
     </form>`, {
     alMontar: (el, cerrar) => {
       $('[data-cerrar]', el).onclick = cerrar;
       const foto = campoFoto(el, '#h-foto');
-      $('#f-hal', el).onsubmit = (e) => { e.preventDefault(); conBoton(e.submitter, async () => {
+      $('#f-hal', el).onsubmit = (e) => { e.preventDefault(); if (!areasElegidas(el, 'h').length) { toast('Elegí al menos un área que lo resuelva.'); return; } conBoton(e.submitter, async () => {
         const foto_id = await foto();
-        await api(`/api/auditorias/${a.id}/hallazgos`, { method: 'POST', body: { titulo: $('#h-tit', el).value, descripcion: $('#h-desc', el).value, area: $('#h-area', el).value, clasificacion: $('#h-clas', el).value, fecha_objetivo: $('#h-obj', el).value || null, foto_id } });
+        await api(`/api/auditorias/${a.id}/hallazgos`, { method: 'POST', body: { titulo: $('#h-tit', el).value, descripcion: $('#h-desc', el).value, areas: areasElegidas(el, 'h'), clasificacion: $('#h-clas', el).value, fecha_objetivo: $('#h-obj', el).value || null, foto_id } });
         cerrar(); toast(fut ? 'Requerimiento cargado' : 'Hallazgo cargado'); router();
       }); };
     },
@@ -1791,7 +1793,7 @@ async function modalHallazgo(id) {
   modal(`<div class="rc-top"><span class="mono muted small">${esc(h.codigo)} · ${esc(h.auditoria_codigo)} ${esc(h.auditoria)}</span>${badgeNC(h.estado)}</div>
     <h2 style="margin-top:6px">${esc(h.titulo)}</h2>
     ${h.descripcion ? `<p class="muted" style="white-space:pre-line">${esc(h.descripcion)}</p>` : ''}
-    <div class="rc-meta" style="margin-bottom:14px"><span class="tag">${esc(h.area)}</span><span class="tag">${esc(h.clasificacion)}</span>${tagObjetivo(h)}${h.cerrado_at ? `<span class="muted small">Cerrada por ${esc(h.cerrado_por)} el ${fmtFH(h.cerrado_at)}</span>` : ''}</div>
+    <div class="rc-meta" style="margin-bottom:14px">${tagsArea(h)}<span class="tag">${esc(h.clasificacion)}</span>${tagObjetivo(h)}${h.cerrado_at ? `<span class="muted small">Cerrada por ${esc(h.cerrado_por)} el ${fmtFH(h.cerrado_at)}</span>` : ''}</div>
     <div class="antes-despues">${fotoHTML(h.foto_antes, 'Antes')}${fotoHTML(despues, 'Después')}</div>
     <h3 class="sub-t">Seguimiento</h3>
     <ol class="linea">${av.map(x => `<li><span class="badge ${NC_EST[x.estado]?.c || ''}">${esc(NC_EST[x.estado]?.t || x.estado)}</span>
@@ -1838,22 +1840,20 @@ async function modalEditarHallazgo(h) {
     <form id="f-eh">
       <div class="campo"><label for="eh-tit">Título *</label><input id="eh-tit" required maxlength="200" value="${esc(h.titulo)}"></div>
       <div class="campo"><label for="eh-desc">Descripción y requisito de la norma</label><textarea id="eh-desc" rows="3">${esc(h.descripcion || '')}</textarea></div>
+      <div class="campo"><label>Áreas que lo resuelven <span class="muted">(una o varias)</span></label>${chipsArea(d, h.areas?.length ? h.areas : [h.area], 'eh')}</div>
       <div class="fila">
-        <div class="campo"><label for="eh-area">Área que lo resuelve</label><select id="eh-area">${opcionesArea(d, h.area)}</select></div>
         <div class="campo"><label for="eh-clas">Clasificación</label><select id="eh-clas">${d.clasificaciones.map(x => `<option ${x === h.clasificacion ? 'selected' : ''}>${esc(x)}</option>`).join('')}</select></div>
-      </div>
-      <div class="fila">
         <div class="campo"><label for="eh-obj" title="Fecha de realización objetivo">Fecha objetivo</label><input type="date" id="eh-obj" value="${esc(h.fecha_objetivo || '')}"></div>
-        <div class="campo"><label>Cambiar la foto del “antes”</label>${inputFoto('eh-foto', h.foto_antes ? 'Reemplazar foto' : 'Agregar foto')}</div>
       </div>
+      <div class="campo"><label>Cambiar la foto del “antes”</label>${inputFoto('eh-foto', h.foto_antes ? 'Reemplazar foto' : 'Agregar foto')}</div>
       <div class="acciones" style="justify-content:flex-end"><button type="button" class="btn" data-cerrar>Cancelar</button><button class="btn btn-acento" type="submit">Guardar</button></div>
     </form>`, {
     alMontar: (el, cerrar) => {
       $('[data-cerrar]', el).onclick = cerrar;
       const foto = campoFoto(el, '#eh-foto');
-      $('#f-eh', el).onsubmit = (e) => { e.preventDefault(); conBoton(e.submitter, async () => {
+      $('#f-eh', el).onsubmit = (e) => { e.preventDefault(); if (!areasElegidas(el, 'eh').length) { toast('Elegí al menos un área que lo resuelva.'); return; } conBoton(e.submitter, async () => {
         const nueva = await foto();
-        await api('/api/hallazgos/' + h.id, { method: 'PUT', body: { titulo: $('#eh-tit', el).value, descripcion: $('#eh-desc', el).value, area: $('#eh-area', el).value, clasificacion: $('#eh-clas', el).value, fecha_objetivo: $('#eh-obj', el).value || null, ...(nueva ? { foto_id: nueva } : {}) } });
+        await api('/api/hallazgos/' + h.id, { method: 'PUT', body: { titulo: $('#eh-tit', el).value, descripcion: $('#eh-desc', el).value, areas: areasElegidas(el, 'eh'), clasificacion: $('#eh-clas', el).value, fecha_objetivo: $('#eh-obj', el).value || null, ...(nueva ? { foto_id: nueva } : {}) } });
         cerrar(); toast('Guardado'); router();
       }); };
     },

@@ -1286,3 +1286,7 @@ html, body { touch-action: manipulation; }
 
 /* 1.4.0 · fecha objetivo de hallazgos vencida */
 .tag.tag-vencida { color: var(--neg); border-color: color-mix(in srgb, var(--neg) 45%, var(--line)); }
+
+/* 1.5.0 · áreas a cargo de un hallazgo (varias) */
+.areas-grupo + .areas-grupo { margin-top: 8px; }
+.areas-grupo > small { display: block; margin-bottom: 4px; font-size: 11.5px; letter-spacing: .02em; }
