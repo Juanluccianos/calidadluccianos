@@ -261,7 +261,17 @@ const chipsArea = (d, elegidas, pre) => {
     `<label class="chip-ck"><input type="checkbox" data-area-${pre} value="${esc(x)}" ${(elegidas || []).includes(x) ? 'checked' : ''}>${esc(x)}</label>`).join('')}</div></div>`).join('');
 };
 const areasElegidas = (el, pre) => $$(`[data-area-${pre}]:checked`, el).map(x => x.value);
-const tagsArea = (h) => (h.areas?.length ? h.areas : [h.area]).filter(Boolean).map(a => `<span class="tag">${esc(a)}</span>`).join('');
+const tagsArea = (h) => {
+  const areas = (h.areas?.length ? h.areas : [h.area]).filter(Boolean), listas = h.areas_listas || [];
+  return areas.map(a => areas.length > 1 && listas.includes(a) ? `<span class="tag tag-ok" title="Terminó su parte">✓ ${esc(a)}</span>` : `<span class="tag">${esc(a)}</span>`).join('');
+};
+// 1.6.0: progreso por área ("2 de 3 áreas listas · falta Mantenimiento")
+const progresoAreas = (h) => {
+  const areas = h.areas || [];
+  if (areas.length < 2 || h.estado === 'cerrada') return '';
+  const listas = h.areas_listas || [], faltan = areas.filter(a => !listas.includes(a));
+  return `<span class="muted small">${listas.length} de ${areas.length} áreas listas${faltan.length ? ` · ${faltan.length === 1 ? 'falta' : 'faltan'} ${esc(faltan.join(', '))}` : ''}</span>`;
+};
 // Fecha objetivo de un hallazgo: vencida en rojo mientras no esté cerrado
 const tagObjetivo = (h) => {
   if (!h.fecha_objetivo) return '';
@@ -1738,7 +1748,7 @@ async function vistaAuditoria(el, id) {
           <div class="rc-top"><span class="mono muted small">${esc(h.codigo)}</span>${badgeNC(h.estado)}</div>
           <h3>${esc(h.titulo)}</h3>
           ${h.descripcion ? `<p class="hall-desc">${esc(h.descripcion)}</p>` : ''}
-          <div class="rc-meta">${tagsArea(h)}<span class="tag">${esc(h.clasificacion)}</span>${tagObjetivo(h)}<span class="muted small">${h.avances} ${h.avances === 1 ? 'movimiento' : 'movimientos'}</span></div>
+          <div class="rc-meta">${tagsArea(h)}<span class="tag">${esc(h.clasificacion)}</span>${tagObjetivo(h)}${progresoAreas(h)}<span class="muted small">${h.avances} ${h.avances === 1 ? 'movimiento' : 'movimientos'}</span></div>
         </div>
       </article>`).join('');
     cargarFotos($('#h-lista'));
@@ -1788,23 +1798,32 @@ async function modalHallazgo(id) {
   const h = d.hallazgo, av = d.avances;
   const fut = h.auditoria_tipo === 'futura';
   const despues = [...av].reverse().find(x => x.foto_id)?.foto_id || null;
-  const estados = Object.keys(NC_EST).filter(e => e !== 'cerrada' || esAdmin());
-  const sig = h.estado === 'abierta' ? 'derivada' : h.estado === 'derivada' ? 'verificacion' : h.estado;
+  const multi = (h.areas || []).length > 1, listas = h.areas_listas || [];
+  // 1.6.0: con varias áreas, "Lista para verificar" no se elige: llega sola cuando todas las áreas terminaron
+  const estados = Object.keys(NC_EST).filter(e => (e !== 'cerrada' || esAdmin()) && (!multi || e !== 'verificacion' || h.estado === 'verificacion'));
+  const sig = h.estado === 'abierta' ? 'derivada' : h.estado === 'derivada' ? (multi ? 'derivada' : 'verificacion') : h.estado;
   modal(`<div class="rc-top"><span class="mono muted small">${esc(h.codigo)} · ${esc(h.auditoria_codigo)} ${esc(h.auditoria)}</span>${badgeNC(h.estado)}</div>
     <h2 style="margin-top:6px">${esc(h.titulo)}</h2>
     ${h.descripcion ? `<p class="muted" style="white-space:pre-line">${esc(h.descripcion)}</p>` : ''}
     <div class="rc-meta" style="margin-bottom:14px">${tagsArea(h)}<span class="tag">${esc(h.clasificacion)}</span>${tagObjetivo(h)}${h.cerrado_at ? `<span class="muted small">Cerrada por ${esc(h.cerrado_por)} el ${fmtFH(h.cerrado_at)}</span>` : ''}</div>
     <div class="antes-despues">${fotoHTML(h.foto_antes, 'Antes')}${fotoHTML(despues, 'Después')}</div>
+    ${multi ? `<h3 class="sub-t">Áreas a cargo</h3><ul class="areas-avance">${h.areas.map(a => { const fin = [...av].reverse().find(x => x.area === a && x.area_lista === 1);
+      return `<li class="${listas.includes(a) ? 'ok' : ''}"><span class="aa-ico">${listas.includes(a) ? '✓' : '○'}</span><b>${esc(a)}</b><span class="muted small">${listas.includes(a) ? `Terminó su parte${fin ? ' · ' + fmtFH(fin.ts) : ''}` : 'Pendiente'}</span></li>`; }).join('')}</ul>` : ''}
     <h3 class="sub-t">Seguimiento</h3>
     <ol class="linea">${av.map(x => `<li><span class="badge ${NC_EST[x.estado]?.c || ''}">${esc(NC_EST[x.estado]?.t || x.estado)}</span>
+      ${x.area ? `<span class="tag${x.area_lista === 1 ? ' tag-ok' : ''}">${x.area_lista === 1 ? '✓ ' : ''}${esc(x.area)}${x.area_lista === 1 ? ' terminó su parte' : x.area_lista === 0 ? ' vuelve a pendiente' : ''}</span>` : ''}
       <p>${esc(x.comentario)}</p><small class="muted">${fmtFH(x.ts)} · ${esc(x.usuario || '')}${x.informa ? ` · informó ${esc(x.informa)}` : ''}</small>
       ${x.foto_id ? `<div class="linea-foto">${fotoHTML(x.foto_id, 'Foto del avance')}</div>` : ''}</li>`).join('')}</ol>
     ${S.ro ? '' : `<form id="f-av" class="av-form">
       <h3 class="sub-t">Registrar avance</h3>
+      ${multi ? `<div class="fila fila-area">
+        <div class="campo"><label for="av-area">Área que informa *</label><select id="av-area">${h.areas.map(a => `<option ${listas.includes(a) ? 'data-lista="1"' : ''} ${a === h.areas.find(x => !listas.includes(x)) ? 'selected' : ''}>${esc(a)}${listas.includes(a) ? ' (terminó)' : ''}</option>`).join('')}</select></div>
+        <div class="campo"><label class="lbl-vacio" aria-hidden="true">&nbsp;</label><label class="chip-ck av-lista"><input type="checkbox" id="av-lista" checked><span id="av-lista-t">Con este avance, esta área termina su parte</span></label></div>
+      </div>` : ''}
       <div class="campo"><label for="av-com">Qué se hizo o qué se verificó *</label><textarea id="av-com" rows="2" required placeholder="${fut ? 'Ej. Se completaron los registros de octubre y noviembre' : 'Ej. Mantenimiento cambió el burlete y sanitizó el marco'}"></textarea></div>
       <div class="fila">
         <div class="campo"><label for="av-est">Nuevo estado</label><select id="av-est">${estados.map(e => `<option value="${e}" ${e === sig ? 'selected' : ''}>${NC_EST[e].t}</option>`).join('')}</select>
-          ${esAdmin() ? '' : '<p class="ayuda">El cierre lo da la Líder: dejala “Lista para verificar”.</p>'}</div>
+          ${multi ? '<p class="ayuda">Pasa sola a “Lista para verificar” cuando todas las áreas terminan su parte.</p>' : esAdmin() ? '' : '<p class="ayuda">El cierre lo da la Líder: dejala “Lista para verificar”.</p>'}</div>
         <div class="campo"><label for="av-inf">Lo informó (opcional)</label><input id="av-inf" maxlength="80" placeholder="Ej. Jefe de Mantenimiento"></div>
       </div>
       <div class="campo"><label>Foto del avance / “después”</label>${inputFoto('av-foto', 'Sacar o elegir foto')}</div>
@@ -1819,9 +1838,18 @@ async function modalHallazgo(id) {
       $$('[data-cerrar]', el).forEach(b => b.onclick = cerrar);
       if (S.ro) return;
       const foto = campoFoto(el, '#av-foto');
+      // 1.6.0: si el área elegida ya terminó, la casilla sirve para volverla a pendiente
+      const ajustarLista = () => {
+        if (!multi) return;
+        const ya = $('#av-area', el).selectedOptions[0]?.dataset.lista === '1';
+        $('#av-lista-t', el).textContent = ya ? 'Volver a dejar pendiente esta área' : 'Con este avance, esta área termina su parte';
+        $('#av-lista', el).checked = !ya;
+      };
+      if (multi) { $('#av-area', el).onchange = ajustarLista; ajustarLista(); }
       $('#f-av', el).onsubmit = (e) => { e.preventDefault(); conBoton(e.submitter, async () => {
         const foto_id = await foto();
-        await api(`/api/hallazgos/${h.id}/avances`, { method: 'POST', body: { comentario: $('#av-com', el).value, estado: $('#av-est', el).value, informa: $('#av-inf', el).value, foto_id } });
+        const extra = multi ? { area: $('#av-area', el).value, ...($('#av-lista', el).checked ? { lista: $('#av-area', el).selectedOptions[0]?.dataset.lista !== '1' } : {}) } : {};
+        await api(`/api/hallazgos/${h.id}/avances`, { method: 'POST', body: { comentario: $('#av-com', el).value, estado: $('#av-est', el).value, informa: $('#av-inf', el).value, foto_id, ...extra } });
         cerrar(); toast('Avance guardado'); router();
       }); };
       $('#h-editar', el).onclick = () => modalEditarHallazgo(h);
