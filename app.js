@@ -1775,7 +1775,7 @@ function modalNuevoHallazgo(a, d) {
       <div class="campo"><label>Áreas que lo resuelven * <span class="muted">(una o varias)</span></label>${chipsArea(d, [], 'h')}</div>
       <div class="fila">
         <div class="campo"><label for="h-clas">Clasificación</label><select id="h-clas">${d.clasificaciones.map(x => `<option>${esc(x)}</option>`).join('')}</select></div>
-        <div class="campo"><label for="h-obj" title="Fecha de realización objetivo">Fecha objetivo</label><input type="date" id="h-obj" min="${hoy()}"></div>
+        <div class="campo"><label for="h-obj" title="Fecha de realización objetivo">Fecha objetivo</label><input type="date" id="h-obj"></div>
       </div>
       <div class="campo"><label>Foto del “antes” (opcional)</label>${inputFoto('h-foto', 'Sacar o elegir foto')}</div>
       <div class="acciones" style="justify-content:flex-end"><button type="button" class="btn" data-cerrar>Cancelar</button><button class="btn btn-acento" type="submit">Guardar</button></div>
