@@ -1657,6 +1657,35 @@ function campoFoto(root, sel) {
   };
   return async () => (inp.files?.[0] ? subirFoto(inp.files[0]) : null);
 }
+// 1.8.0: varias fotos en un campo (hasta 8): muestra las que ya estaban y las nuevas, cada una con su "Quitar".
+// Devuelve una función que sube las nuevas (en paralelo) y entrega la lista final de números de foto.
+const MAX_FOTOS = 8;
+function campoFotos(root, sel, iniciales = []) {
+  const inp = $(sel, root), prev = $(sel + '-prev', root);
+  let items = (iniciales || []).filter(Boolean).map(id => ({ id }));
+  const pintar = () => {
+    prev.innerHTML = items.map((x, i) => `<figure class="fp-item">${x.id ? `<img data-foto="${x.id}" alt="Foto ${i + 1}">` : `<img src="${x.url}" alt="Foto ${i + 1}">`}<button type="button" class="fp-quitar" data-q="${i}" aria-label="Quitar foto" title="Quitar">${ICO.x || '×'}</button></figure>`).join('');
+    $$('[data-q]', prev).forEach(b => b.onclick = () => { const x = items[Number(b.dataset.q)]; if (x?.url) URL.revokeObjectURL(x.url); items.splice(Number(b.dataset.q), 1); pintar(); });
+    $$('img[data-foto]', prev).forEach(async (im) => { const u = await urlFoto(Number(im.dataset.foto)); if (u) im.src = u; });
+  };
+  inp.onchange = () => {
+    const nuevas = [...(inp.files || [])];
+    const lugar = MAX_FOTOS - items.length;
+    if (nuevas.length > lugar) toast(`Se pueden cargar hasta ${MAX_FOTOS} fotos.`);
+    nuevas.slice(0, Math.max(0, lugar)).forEach(f => items.push({ file: f, url: URL.createObjectURL(f) }));
+    inp.value = '';
+    pintar();
+  };
+  pintar();
+  return async () => (await Promise.all(items.map(x => x.id ? x.id : subirFoto(x.file)))).filter(Boolean);
+}
+const inputFotos = (id, txtBtn) => `<label class="btn btn-foto" for="${id}">${ICO.camara}${esc(txtBtn)}</label><input type="file" id="${id}" accept="image/*" multiple hidden><div class="fotos-prev" id="${id}-prev"></div>`;
+// Galería de una columna (Antes / Después): la primera grande y el resto en una tira abajo
+const galeria = (ids, et) => {
+  const l = (ids || []).filter(Boolean);
+  if (l.length < 2) return fotoHTML(l[0] || null, et);
+  return `<div class="gal">${fotoHTML(l[0], `${et} · ${l.length} fotos`)}<div class="gal-mas">${l.slice(1).map((id, i) => `<figure class="foto chica" data-ampliar="${id}"><img data-foto="${id}" alt="${esc(et)} ${i + 2}"></figure>`).join('')}</div></div>`;
+};
 const inputFoto = (id, txtBtn) => `<label class="btn btn-foto" for="${id}">${ICO.camara}${esc(txtBtn)}</label><input type="file" id="${id}" accept="image/*" hidden><div class="foto-prev" id="${id}-prev"></div>`;
 
 // ---------------------------------------------------------------------------
@@ -1770,7 +1799,7 @@ async function vistaAuditoria(el, id) {
   const pintar = (est) => {
     $('#h-lista').innerHTML = hs.filter(h => !est || h.estado === est).map(h => `
       <article class="hall" data-h="${h.id}" tabindex="0">
-        <div class="hall-fotos">${fotoHTML(h.foto_antes, 'Antes')}${fotoHTML(h.foto_despues, 'Después')}</div>
+        <div class="hall-fotos">${fotoHTML(h.foto_antes, (h.fotos_antes || []).length > 1 ? `Antes · ${h.fotos_antes.length}` : 'Antes')}${fotoHTML(h.foto_despues, 'Después')}</div>
         <div class="hall-cuerpo">
           <div class="rc-top"><span class="mono muted small">${esc(h.codigo)}</span>${badgeNC(h.estado)}</div>
           <h3>${esc(h.titulo)}</h3>
@@ -1807,16 +1836,16 @@ function modalNuevoHallazgo(a, d) {
         <div class="campo" id="h-obj-c"><label for="h-obj" title="Fecha de realización objetivo">Fecha objetivo</label><input type="date" id="h-obj"></div>
       </div>
       <div class="fila fila-area">
-        <div class="campo"><label>Foto del “antes” (opcional)</label>${inputFoto('h-foto', 'Sacar o elegir foto')}</div>
-        <div class="campo" id="h-foto2-c" hidden><label>Foto del “después” (opcional)</label>${inputFoto('h-foto2', 'Sacar o elegir foto')}</div>
+        <div class="campo"><label>Fotos del “antes” (opcional, hasta ${MAX_FOTOS})</label>${inputFotos('h-foto', 'Sacar o elegir fotos')}</div>
+        <div class="campo" id="h-foto2-c" hidden><label>Fotos del “después” (opcional, hasta ${MAX_FOTOS})</label>${inputFotos('h-foto2', 'Sacar o elegir fotos')}</div>
       </div>
       <p class="ayuda" id="h-inm-ayuda" hidden>${esAdmin() ? 'Queda cerrada por Calidad al guardar.' : 'Queda “Lista para verificar”: la cierra la Líder.'}</p>
       <div class="acciones" style="justify-content:flex-end"><button type="button" class="btn" data-cerrar>Cancelar</button><button class="btn btn-acento" type="submit">Guardar</button></div>
     </form>`, {
     alMontar: (el, cerrar) => {
       $('[data-cerrar]', el).onclick = cerrar;
-      const foto = campoFoto(el, '#h-foto');
-      const foto2 = campoFoto(el, '#h-foto2');
+      const foto = campoFotos(el, '#h-foto');
+      const foto2 = campoFotos(el, '#h-foto2');
       // 1.7.0: corrección inmediata: en vez de áreas y fecha objetivo, qué se hizo y la foto del después
       const inm = () => !!$('#h-inm', el)?.checked;
       if ($('#h-inm', el)) $('#h-inm', el).onchange = () => {
@@ -1829,11 +1858,10 @@ function modalNuevoHallazgo(a, d) {
         if (inm() && !$('#h-corr', el).value.trim()) { toast('Contá qué se hizo en el momento.'); $('#h-corr', el).focus(); return; }
         if (!inm() && !areasElegidas(el, 'h').length) { toast('Elegí al menos un área que lo resuelva.'); return; }
         conBoton(e.submitter, async () => {
-        const foto_id = await foto();
-        const foto_despues_id = inm() ? await foto2() : null;
+        const [fotos_ids, fotos_despues_ids] = await Promise.all([foto(), inm() ? foto2() : []]);
         await api(`/api/auditorias/${a.id}/hallazgos`, { method: 'POST', body: inm()
-          ? { titulo: $('#h-tit', el).value, descripcion: $('#h-desc', el).value, inmediata: true, correccion: $('#h-corr', el).value, clasificacion: $('#h-clas', el).value, foto_id, foto_despues_id }
-          : { titulo: $('#h-tit', el).value, descripcion: $('#h-desc', el).value, areas: areasElegidas(el, 'h'), clasificacion: $('#h-clas', el).value, fecha_objetivo: $('#h-obj', el).value || null, foto_id } });
+          ? { titulo: $('#h-tit', el).value, descripcion: $('#h-desc', el).value, inmediata: true, correccion: $('#h-corr', el).value, clasificacion: $('#h-clas', el).value, fotos_ids, fotos_despues_ids }
+          : { titulo: $('#h-tit', el).value, descripcion: $('#h-desc', el).value, areas: areasElegidas(el, 'h'), clasificacion: $('#h-clas', el).value, fecha_objetivo: $('#h-obj', el).value || null, fotos_ids } });
         cerrar(); toast(fut ? 'Requerimiento cargado' : 'Hallazgo cargado'); router();
       }); };
     },
@@ -1845,7 +1873,11 @@ async function modalHallazgo(id) {
   try { d = await api('/api/hallazgos/' + id); } catch (e) { return toast(e.message, true); }
   const h = d.hallazgo, av = d.avances;
   const fut = h.auditoria_tipo === 'futura';
-  const despues = [...av].reverse().find(x => x.foto_id)?.foto_id || null;
+  const despues = [...av].reverse().find(x => (x.fotos || []).length)?.fotos || [];
+  // 1.8.0: a qué áreas se puede derivar desde un avance (las que todavía no están a cargo)
+  const yaA = h.areas || [];
+  const dDer = { areas_grupos: (d.areas_grupos || [{ grupo: '', areas: d.areas || [] }]).map(g => ({ ...g, areas: g.areas.filter(x => !yaA.includes(x)) })) };
+  const unaSola = yaA.length === 1 && yaA[0] !== 'Corrección inmediata' ? yaA[0] : null;
   const multi = (h.areas || []).length > 1, listas = h.areas_listas || [];
   // 1.6.0: con varias áreas, "Lista para verificar" no se elige: llega sola cuando todas las áreas terminaron
   const estados = Object.keys(NC_EST).filter(e => (e !== 'cerrada' || esAdmin()) && (!multi || e !== 'verificacion' || h.estado === 'verificacion'));
@@ -1854,14 +1886,15 @@ async function modalHallazgo(id) {
     <h2 style="margin-top:6px">${esc(h.titulo)}</h2>
     ${h.descripcion ? `<p class="muted" style="white-space:pre-line">${esc(h.descripcion)}</p>` : ''}
     <div class="rc-meta" style="margin-bottom:14px">${tagsArea(h)}<span class="tag">${esc(h.clasificacion)}</span>${tagObjetivo(h)}${h.cerrado_at ? `<span class="muted small">Cerrada por ${esc(persona(h.cerrado_por))} el ${fmtFH(h.cerrado_at)}</span>` : ''}</div>
-    <div class="antes-despues">${fotoHTML(h.foto_antes, 'Antes')}${fotoHTML(despues, 'Después')}</div>
+    <div class="antes-despues">${galeria(h.fotos_antes, 'Antes')}${galeria(despues, 'Después')}</div>
     ${multi ? `<h3 class="sub-t">Áreas a cargo</h3><ul class="areas-avance">${h.areas.map(a => { const fin = [...av].reverse().find(x => x.area === a && x.area_lista === 1);
       return `<li class="${listas.includes(a) ? 'ok' : ''}"><span class="aa-ico">${listas.includes(a) ? '✓' : '○'}</span><b>${esc(a)}</b><span class="muted small">${listas.includes(a) ? `Terminó su parte${fin ? ' · ' + fmtFH(fin.ts) : ''}` : 'Pendiente'}</span></li>`; }).join('')}</ul>` : ''}
     <h3 class="sub-t">Seguimiento</h3>
     <ol class="linea">${av.map(x => `<li><span class="badge ${NC_EST[x.estado]?.c || ''}">${esc(NC_EST[x.estado]?.t || x.estado)}</span>
+      ${(x.derivado_a || []).length ? `<span class="tag tag-der">Derivada a ${esc(x.derivado_a.join(', '))}</span>` : ''}
       ${x.area ? `<span class="tag${x.area_lista === 1 ? ' tag-ok' : ''}">${x.area_lista === 1 ? '✓ ' : ''}${esc(x.area)}${x.area_lista === 1 ? ' terminó su parte' : x.area_lista === 0 ? ' vuelve a pendiente' : ''}</span>` : ''}
       <p>${esc(x.comentario)}</p><small class="muted">${fmtFH(x.ts)} · ${esc(persona(x.usuario))}${x.informa ? ` · informó ${esc(x.informa)}` : ''}</small>
-      ${x.foto_id ? `<div class="linea-foto">${fotoHTML(x.foto_id, 'Foto del avance')}</div>` : ''}</li>`).join('')}</ol>
+      ${(x.fotos || []).length ? `<div class="linea-fotos">${x.fotos.map((f, i) => fotoHTML(f, x.fotos.length > 1 ? `Foto ${i + 1}` : 'Foto del avance')).join('')}</div>` : ''}</li>`).join('')}</ol>
     ${S.ro ? '' : `<form id="f-av" class="av-form">
       <h3 class="sub-t">Registrar avance</h3>
       ${multi ? `<div class="fila fila-area">
@@ -1874,7 +1907,12 @@ async function modalHallazgo(id) {
           ${multi ? '<p class="ayuda">Pasa sola a “Lista para verificar” cuando todas las áreas terminan su parte.</p>' : esAdmin() ? '' : '<p class="ayuda">El cierre lo da la Líder: dejala “Lista para verificar”.</p>'}</div>
         <div class="campo"><label for="av-inf">Lo informó (opcional)</label><input id="av-inf" maxlength="80" placeholder="Ej. Jefe de Mantenimiento"></div>
       </div>
-      <div class="campo"><label>Foto del avance / “después”</label>${inputFoto('av-foto', 'Sacar o elegir foto')}</div>
+      <div class="campo"><label>Fotos del avance / “después” (hasta ${MAX_FOTOS})</label>${inputFotos('av-foto', 'Sacar o elegir fotos')}</div>
+      ${h.estado === 'cerrada' ? '' : `<div class="campo"><label class="chip-ck inm-ck"><input type="checkbox" id="av-der"><span><b>Derivar a otra área</b>: por ejemplo, a las inspectoras para que lo verifiquen</span></label></div>
+      <div id="av-der-c" class="av-der" hidden>
+        <div class="campo"><label>Derivar a * <span class="muted">(una o varias)</span></label>${chipsArea(dDer, [], 'avd')}</div>
+        ${unaSola ? `<div class="campo"><label class="chip-ck av-lista"><input type="checkbox" id="av-lista1" checked><span>Con este avance, ${esc(unaSola)} termina su parte</span></label></div>` : ''}
+      </div>`}
       <div class="acciones" style="justify-content:space-between">
         <span>${esAdmin() ? `<button type="button" class="btn btn-rojo" id="h-borrar" title="Borrar">${ICO.trash}</button>` : ''}<button type="button" class="btn btn-ghost" id="h-editar">${ICO.edit}Editar datos</button></span>
         <span class="acciones"><button type="button" class="btn" data-cerrar>Cerrar</button><button class="btn btn-acento" type="submit">Guardar avance</button></span></div>
@@ -1885,7 +1923,12 @@ async function modalHallazgo(id) {
       cargarFotos(el);
       $$('[data-cerrar]', el).forEach(b => b.onclick = cerrar);
       if (S.ro) return;
-      const foto = campoFoto(el, '#av-foto');
+      const foto = campoFotos(el, '#av-foto');
+      const deriva = () => !!$('#av-der', el)?.checked;
+      if ($('#av-der', el)) $('#av-der', el).onchange = () => {
+        $('#av-der-c', el).hidden = !deriva();
+        if (deriva() && $('#av-est option[value="derivada"]', el)) $('#av-est', el).value = 'derivada';
+      };
       // 1.6.0: si el área elegida ya terminó, la casilla sirve para volverla a pendiente
       const ajustarLista = () => {
         if (!multi) return;
@@ -1894,11 +1937,15 @@ async function modalHallazgo(id) {
         $('#av-lista', el).checked = !ya;
       };
       if (multi) { $('#av-area', el).onchange = ajustarLista; ajustarLista(); }
-      $('#f-av', el).onsubmit = (e) => { e.preventDefault(); conBoton(e.submitter, async () => {
-        const foto_id = await foto();
-        const extra = multi ? { area: $('#av-area', el).value, ...($('#av-lista', el).checked ? { lista: $('#av-area', el).selectedOptions[0]?.dataset.lista !== '1' } : {}) } : {};
-        await api(`/api/hallazgos/${h.id}/avances`, { method: 'POST', body: { comentario: $('#av-com', el).value, estado: $('#av-est', el).value, informa: $('#av-inf', el).value, foto_id, ...extra } });
-        cerrar(); toast('Avance guardado'); router();
+      $('#f-av', el).onsubmit = (e) => { e.preventDefault();
+        const derivar = deriva() ? areasElegidas(el, 'avd') : [];
+        if (deriva() && !derivar.length) { toast('Elegí a qué área se deriva.'); return; }
+        conBoton(e.submitter, async () => {
+        const fotos_ids = await foto();
+        const extra = multi ? { area: $('#av-area', el).value, ...($('#av-lista', el).checked ? { lista: $('#av-area', el).selectedOptions[0]?.dataset.lista !== '1' } : {}) }
+          : derivar.length && unaSola ? { lista: !!$('#av-lista1', el)?.checked } : {};
+        await api(`/api/hallazgos/${h.id}/avances`, { method: 'POST', body: { comentario: $('#av-com', el).value, estado: $('#av-est', el).value, informa: $('#av-inf', el).value, fotos_ids, ...(derivar.length ? { derivar } : {}), ...extra } });
+        cerrar(); toast(derivar.length ? 'Avance guardado y derivado' : 'Avance guardado'); router();
       }); };
       $('#h-editar', el).onclick = () => modalEditarHallazgo(h);
       if ($('#h-borrar', el)) $('#h-borrar', el).onclick = async () => {
@@ -1921,15 +1968,15 @@ async function modalEditarHallazgo(h) {
         <div class="campo"><label for="eh-clas">Clasificación</label><select id="eh-clas">${d.clasificaciones.map(x => `<option ${x === h.clasificacion ? 'selected' : ''}>${esc(x)}</option>`).join('')}</select></div>
         <div class="campo"><label for="eh-obj" title="Fecha de realización objetivo">Fecha objetivo</label><input type="date" id="eh-obj" value="${esc(h.fecha_objetivo || '')}"></div>
       </div>
-      <div class="campo"><label>Cambiar la foto del “antes”</label>${inputFoto('eh-foto', h.foto_antes ? 'Reemplazar foto' : 'Agregar foto')}</div>
+      <div class="campo"><label>Fotos del “antes” (hasta ${MAX_FOTOS})</label>${inputFotos('eh-foto', 'Agregar fotos')}</div>
       <div class="acciones" style="justify-content:flex-end"><button type="button" class="btn" data-cerrar>Cancelar</button><button class="btn btn-acento" type="submit">Guardar</button></div>
     </form>`, {
     alMontar: (el, cerrar) => {
       $('[data-cerrar]', el).onclick = cerrar;
-      const foto = campoFoto(el, '#eh-foto');
+      const foto = campoFotos(el, '#eh-foto', h.fotos_antes || (h.foto_antes ? [h.foto_antes] : []));
       $('#f-eh', el).onsubmit = (e) => { e.preventDefault(); if (!areasElegidas(el, 'eh').length) { toast('Elegí al menos un área que lo resuelva.'); return; } conBoton(e.submitter, async () => {
-        const nueva = await foto();
-        await api('/api/hallazgos/' + h.id, { method: 'PUT', body: { titulo: $('#eh-tit', el).value, descripcion: $('#eh-desc', el).value, areas: areasElegidas(el, 'eh'), clasificacion: $('#eh-clas', el).value, fecha_objetivo: $('#eh-obj', el).value || null, ...(nueva ? { foto_id: nueva } : {}) } });
+        const fotos_ids = await foto();
+        await api('/api/hallazgos/' + h.id, { method: 'PUT', body: { titulo: $('#eh-tit', el).value, descripcion: $('#eh-desc', el).value, areas: areasElegidas(el, 'eh'), clasificacion: $('#eh-clas', el).value, fecha_objetivo: $('#eh-obj', el).value || null, fotos_ids } });
         cerrar(); toast('Guardado'); router();
       }); };
     },

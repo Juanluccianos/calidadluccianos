@@ -1308,3 +1308,19 @@ html, body { touch-action: manipulation; }
 .campo[hidden], .ayuda[hidden] { display: none !important; }
 .inm-ck { display: flex; width: 100%; padding: 10px 12px; border-radius: var(--r-sm, 10px); white-space: normal; line-height: 1.35; font-size: 13.5px; }
 .inm-ck input { margin-top: 1px; flex: none; }
+/* 1.8.0: varias fotos y derivar desde un avance */
+.fotos-prev { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 8px; }
+.fotos-prev:empty { display: none; }
+.fp-item { position: relative; margin: 0; width: 96px; height: 72px; }
+.fp-item img { width: 100%; height: 100%; object-fit: cover; border-radius: var(--r-sm); border: 1px solid var(--line); background: var(--surface-2); display: block; }
+.fp-quitar { position: absolute; top: -7px; right: -7px; width: 24px; height: 24px; border-radius: 50%; border: 1px solid var(--line-strong); background: var(--surface); color: var(--text); display: grid; place-items: center; padding: 0; cursor: pointer; box-shadow: var(--sh-1); }
+.fp-quitar svg.i { width: 13px; height: 13px; }
+.antes-despues > * { min-width: 0; }
+.gal { display: grid; gap: 6px; min-width: 0; }
+.gal-mas { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 6px; }
+.foto.chica { aspect-ratio: 1 / 1; }
+.linea-fotos { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 6px; }
+.linea-fotos .foto { width: 120px; }
+.tag.tag-der { color: var(--accent); background: var(--accent-soft); border-color: color-mix(in srgb, var(--accent) 35%, var(--line)); }
+.av-der { padding: 10px 12px; border: 1px dashed var(--line-strong); border-radius: var(--r-md); margin-bottom: 12px; }
+.av-der .campo:last-child { margin-bottom: 0; }
