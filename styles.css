@@ -1324,3 +1324,6 @@ html, body { touch-action: manipulation; }
 .tag.tag-der { color: var(--accent); background: var(--accent-soft); border-color: color-mix(in srgb, var(--accent) 35%, var(--line)); }
 .av-der { padding: 10px 12px; border: 1px dashed var(--line-strong); border-radius: var(--r-md); margin-bottom: 12px; }
 .av-der .campo:last-child { margin-bottom: 0; }
+
+/* Textos de encabezado y descripciones a todo el ancho (sin cortarse a media pantalla) */
+.encabezado p, .bienv p, .hero p, .cfg-row .d, .titular, .aviso-puesto { max-width: none; }
