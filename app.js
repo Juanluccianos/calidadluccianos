@@ -24,13 +24,10 @@ try { if (localStorage.getItem('herr_portal') === '0') document.head.insertAdjac
 // ---------------------------------------------------------------------------
 //  Estado y utilidades
 // ---------------------------------------------------------------------------
-const API = (() => {
-  try {
-    const q = new URLSearchParams(location.search).get('api');
-    if (q) localStorage.setItem('calidad_api', q);
-    return (localStorage.getItem('calidad_api') || window.CALIDAD_API).replace(/\/$/, '');
-  } catch { return String(window.CALIDAD_API).replace(/\/$/, ''); }
-})();
+// La dirección del servidor es fija: no se puede cambiar desde un link ni queda guardada en el navegador.
+// Se borra la que pudo haber quedado de versiones anteriores.
+try { localStorage.removeItem('calidad_api'); } catch (e) { /* sin storage */ }
+const API = String(window.CALIDAD_API).replace(/\/$/, '');
 const PORTAL = 'https://herramientas.luccianos.com.ar';
 const ACCESO_API = 'https://acceso-api.lucciano-viaticos.workers.dev';
 const ACCESO_APP = 'calidad';
@@ -1427,9 +1424,11 @@ function modalRebalanceo() {
 // ---------------------------------------------------------------------------
 //  Exportar (CSV que abre directo en Excel)
 // ---------------------------------------------------------------------------
+// Un texto que empieza con = + - @ Excel lo toma como fórmula: se le antepone un apóstrofo. Los números quedan igual
+const celdaCsv = (v) => { const s = String(v ?? ''); return `"${(/^([=+@\t\r]|-.)/.test(s) && !/^[+-]?[\d.,]+ ?%?$/.test(s) ? "'" + s : s).replace(/"/g, '""')}"`; };
 function exportarCSV(lista, nombre) {
   if (!lista.length) return toast('No hay tareas para bajar', true);
-  const c = (v) => `"${String(v ?? '').replace(/"/g, '""')}"`;
+  const c = celdaCsv;
   const filas = [['N°', 'Tarea', 'Proceso', 'Puesto', 'Urgencia', 'Estado', 'Vence', 'Cargada', 'Cerrada', 'Horas reales', 'Checklist', 'Notas', 'Comentario de cierre'].map(c).join(';')];
   lista.forEach(t => {
     const ck = t.checklist || [];
