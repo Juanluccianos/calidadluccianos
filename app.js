@@ -49,6 +49,7 @@ const $ = (sel, root = document) => root.querySelector(sel);
 const $$ = (sel, root = document) => [...root.querySelectorAll(sel)];
 const esc = (v) => String(v ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const esAdmin = () => S.user && S.user.rol === 'admin';
+const soloAud = () => !!S.user && S.user.rol === 'auditorias';   // 1.9.0: acceso solo a Auditorías y NC (p. ej. Mantenimiento), sin modificar
 
 const CATEGORIAS = ['Auditoría BPM', 'Verificación POES', 'Laboratorio / Microbiología', 'Asuntos Regulatorios / Rótulos', 'No Conformidad / Desvíos', 'Documentación / KPIs'];
 const URG = {
@@ -421,6 +422,7 @@ function vistaLogin() {
 // ---------------------------------------------------------------------------
 async function cargarDatos(forzar = false) {
   if (!forzar && S.data && Date.now() - S.cargadoAt < 30e3) return S.data;
+  if (soloAud()) { S.data = { tareas: [], puestos: [] }; S.mios = []; S.vis = []; S.cargadoAt = Date.now(); return S.data; }
   S.data = await api('/api/tablero');
   S.mios = S.data.mis_puestos || [];
   S.vis = S.data.ver_puestos || S.mios;
@@ -452,7 +454,7 @@ const RUTAS = [
   { re: /^#\/guia$/, v: vistaGuia, nav: 'guia', miga: '<b>Guía de uso</b>' },
   { re: /^#\/cuenta$/, v: vistaMiCuenta, nav: '', miga: '<b>Mi cuenta</b>' },
 ];
-const rutaInicial = () => (esAdmin() ? '#/tablero' : '#/hoy');
+const rutaInicial = () => soloAud() ? '#/auditorias' : (esAdmin() ? '#/tablero' : '#/hoy');
 
 function shell(ruta) {
   const a = ruta.nav;
@@ -463,7 +465,7 @@ function shell(ruta) {
     <aside class="side">
       <a class="brand" href="${rutaInicial()}"><img src="logo-negro.png" alt="Lucciano's"><span>Calidad</span></a>
       <nav class="nav" aria-label="Secciones">
-        <div class="grp-t">Trabajo</div>
+        ${soloAud() ? `<div class="grp-t">Registros</div>${it('auditorias', 'auditoria', 'Auditorías y NC')}` : `<div class="grp-t">Trabajo</div>
         ${it('tablero', 'tablero', 'Tablero', '<span class="cnt hot" data-cnt="criticas"></span>')}
         ${it('hoy', 'hoy', 'Mi día', '<span class="cnt" data-cnt="mias"></span>')}
         <div class="grp-t">Registros</div>
@@ -473,7 +475,7 @@ function shell(ruta) {
         ${it('historial', 'hist', 'Historial')}
         ${esAdmin() ? it('equipo', 'users', 'Equipo y puestos') : ''}
         <div class="grp-t">Ayuda</div>
-        ${it('guia', 'libro', 'Guía de uso')}
+        ${it('guia', 'libro', 'Guía de uso')}`}
       </nav>
       <div class="me"><a class="av" href="#/cuenta" title="Mi cuenta">${esc(iniciales(S.user.nombre))}</a>
         <a class="who" href="#/cuenta"><b>${esc(S.user.nombre)}</b><small>${esc(puestosTxt || rol)}</small></a>
@@ -481,18 +483,18 @@ function shell(ruta) {
     </aside>
     <div style="min-width:0">
       <header class="top"><img class="marca-m" src="logo-negro.png" alt="Lucciano's"><div class="crumbs">${ruta.miga}</div>
-        <label class="buscar">${ICO.search}<input id="buscar-global" placeholder="Buscar…" aria-label="Buscar tarea, lote, línea (Ctrl K)" title="Buscar tarea, lote, línea (Ctrl K)"></label>
-        ${S.ro ? '<span class="tag">Solo consulta</span>' : ''}
+        <label class="buscar"${soloAud() ? ' hidden style="display:none"' : ''}>${ICO.search}<input id="buscar-global" placeholder="Buscar…" aria-label="Buscar tarea, lote, línea (Ctrl K)" title="Buscar tarea, lote, línea (Ctrl K)"></label>
+        ${S.ro ? `<span class="tag"${soloAud() ? ' style="margin-left:auto"' : ''}>Solo consulta</span>` : ''}
         <button class="ibtn" id="b-actualizar" title="Actualizar" aria-label="Actualizar">${ICO.refresh}</button></header>
       <main id="vista" class="entra"><div class="vacio"><span class="cargando"></span></div></main>
     </div></div>
-    <nav class="mnav" aria-label="Secciones">
+    <nav class="mnav" aria-label="Secciones">${soloAud() ? `<a href="#/auditorias" class="${a === 'auditorias' ? 'activo' : ''}">${ICO.auditoria}Auditorías y NC</a><a href="#/cuenta" class="${a === '' ? 'activo' : ''}">${ICO.users}Mi cuenta</a>` : `
       <a href="#/tablero" class="${a === 'tablero' ? 'activo' : ''}">${ICO.tablero}Tablero<span class="cnt hot" data-cnt="criticas"></span></a>
       <a href="#/hoy" class="${a === 'hoy' ? 'activo' : ''}">${ICO.hoy}Mi día<span class="cnt" data-cnt="mias"></span></a>
       ${puedeCargar() ? `<a href="#" data-acc="carga-rapida" class="mnav-mas">${ICO.mas}Cargar</a>` : ''}
       <a href="#/auditorias" class="${a === 'auditorias' || a === 'retenciones' ? 'activo' : ''}">${ICO.auditoria}Registros<span class="cnt hot" data-cnt="retenidos"></span></a>
       <a href="#/historial" class="${a === 'historial' ? 'activo' : ''}">${ICO.hist}Historial</a>
-      ${esAdmin() ? `<a href="#/equipo" class="${a === 'equipo' ? 'activo' : ''}">${ICO.users}Equipo</a>` : ''}
+      ${esAdmin() ? `<a href="#/equipo" class="${a === 'equipo' ? 'activo' : ''}">${ICO.users}Equipo</a>` : ''}`}
     </nav>`;
 }
 
@@ -509,6 +511,7 @@ function pintarContadores() {
 }
 // 1.3: contadores de Registros (retenciones activas, NC para verificar)
 async function cargarResumenReg() {
+  if (soloAud()) return;
   try { S.resumenReg = await api('/api/resumen'); pintarContadores(); } catch { /* sin datos: sin contador */ }
 }
 
@@ -516,7 +519,7 @@ async function router() {
   if (!S.token) return vistaLogin();
   let h = location.hash;
   let r = RUTAS.find(x => x.re.test(h));
-  if (!r || (r.admin && !esAdmin())) { h = rutaInicial(); history.replaceState(null, '', location.pathname + location.search + h); r = RUTAS.find(x => x.re.test(h)); }
+  if (!r || (r.admin && !esAdmin()) || (soloAud() && !['auditorias', ''].includes(r.nav))) { h = rutaInicial(); history.replaceState(null, '', location.pathname + location.search + h); r = RUTAS.find(x => x.re.test(h)); }
   const m = h.match(r.re) || [];
   $('#app').innerHTML = shell(r);
   $('#b-actualizar').onclick = actualizar;
@@ -1697,8 +1700,8 @@ async function vistaAuditorias(el) {
   el.innerHTML = `
     <div class="encabezado"><div><h1>Auditorías y No Conformidades</h1><p>Hallazgos de cada auditoría, a qué área se derivan y la evidencia del antes y el después hasta que Calidad los cierra.</p></div>
       <div class="acciones">${puedeRegistrar() ? `<button class="btn btn-acento" id="b-naud">${ICO.mas}Nueva auditoría</button>` : ''}</div></div>
-    ${segRegistros('aud')}
-    <section class="panel panel-pad guia-flujo ${guia ? '' : 'hidden'}" id="guia-aud">
+    ${soloAud() ? '' : segRegistros('aud')}
+    <section class="panel panel-pad guia-flujo ${guia && !soloAud() ? '' : 'hidden'}" id="guia-aud">
       <div class="gf-cab"><b>Cómo funciona</b><button class="btn-link small" id="b-guia-ocultar">Ocultar</button></div>
       <ol class="gf-pasos">
         <li><b>Cargá la auditoría y sus hallazgos.</b> <em>Realizada</em>: las No Conformidades que dejó el auditor. <em>Futura</em>: lo que hay que tener listo antes de que venga. Sumá la foto del <em>antes</em>.</li>
