@@ -49,7 +49,8 @@ const $ = (sel, root = document) => root.querySelector(sel);
 const $$ = (sel, root = document) => [...root.querySelectorAll(sel)];
 const esc = (v) => String(v ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const esAdmin = () => S.user && S.user.rol === 'admin';
-const soloAud = () => !!S.user && S.user.rol === 'auditorias';   // 1.9.0: acceso solo a Auditorías y NC (p. ej. Mantenimiento), sin modificar
+const soloAud = () => !!S.user && S.user.rol === 'auditorias';   // 1.9.0: Mantenimiento: solo Auditorías y NC. 1.9.1: carga los avances de lo derivado a su área
+const AREA_AUD = 'Mantenimiento';
 
 const CATEGORIAS = ['Auditoría BPM', 'Verificación POES', 'Laboratorio / Microbiología', 'Asuntos Regulatorios / Rótulos', 'No Conformidad / Desvíos', 'Documentación / KPIs'];
 const URG = {
@@ -459,7 +460,7 @@ const rutaInicial = () => soloAud() ? '#/auditorias' : (esAdmin() ? '#/tablero' 
 function shell(ruta) {
   const a = ruta.nav;
   const it = (k, ic, t, cnt = '') => `<a href="#/${k}" class="${k === a ? 'activo' : ''}" ${k === a ? 'aria-current="page"' : ''}>${ICO[ic]}<span>${t}</span>${cnt}</a>`;
-  const rol = S.ro ? 'Consulta' : esAdmin() ? 'Líder / Admin' : 'Equipo';
+  const rol = soloAud() ? AREA_AUD : S.ro ? 'Consulta' : esAdmin() ? 'Líder / Admin' : 'Equipo';
   const puestosTxt = S.mios.map(nombrePuesto).join(', ');
   return `<div class="app">
     <aside class="side">
@@ -484,8 +485,8 @@ function shell(ruta) {
     <div style="min-width:0">
       <header class="top"><img class="marca-m" src="logo-negro.png" alt="Lucciano's"><div class="crumbs">${ruta.miga}</div>
         <label class="buscar"${soloAud() ? ' hidden style="display:none"' : ''}>${ICO.search}<input id="buscar-global" placeholder="Buscar…" aria-label="Buscar tarea, lote, línea (Ctrl K)" title="Buscar tarea, lote, línea (Ctrl K)"></label>
-        ${S.ro ? `<span class="tag"${soloAud() ? ' style="margin-left:auto"' : ''}>Solo consulta</span>` : ''}
-        <button class="ibtn" id="b-actualizar" title="Actualizar" aria-label="Actualizar">${ICO.refresh}</button></header>
+        ${S.ro && !soloAud() ? '<span class="tag">Solo consulta</span>' : ''}
+        <button class="ibtn" id="b-actualizar"${soloAud() ? ' style="margin-left:auto"' : ''} title="Actualizar" aria-label="Actualizar">${ICO.refresh}</button></header>
       <main id="vista" class="entra"><div class="vacio"><span class="cargando"></span></div></main>
     </div></div>
     <nav class="mnav" aria-label="Secciones">${soloAud() ? `<a href="#/auditorias" class="${a === 'auditorias' ? 'activo' : ''}">${ICO.auditoria}Auditorías y NC</a><a href="#/cuenta" class="${a === '' ? 'activo' : ''}">${ICO.users}Mi cuenta</a>` : `
@@ -1881,6 +1882,7 @@ async function modalHallazgo(id) {
   const dDer = { areas_grupos: (d.areas_grupos || [{ grupo: '', areas: d.areas || [] }]).map(g => ({ ...g, areas: g.areas.filter(x => !yaA.includes(x)) })) };
   const unaSola = yaA.length === 1 && yaA[0] !== 'Corrección inmediata' ? yaA[0] : null;
   const multi = (h.areas || []).length > 1, listas = h.areas_listas || [];
+  const miArea = soloAud() && h.estado !== 'cerrada' && yaA.includes(AREA_AUD), yaListo = multi ? listas.includes(AREA_AUD) : h.estado === 'verificacion';
   // 1.6.0: con varias áreas, "Lista para verificar" no se elige: llega sola cuando todas las áreas terminaron
   const estados = Object.keys(NC_EST).filter(e => (e !== 'cerrada' || esAdmin()) && (!multi || e !== 'verificacion' || h.estado === 'verificacion'));
   const sig = h.estado === 'abierta' ? 'derivada' : h.estado === 'derivada' ? (multi ? 'derivada' : 'verificacion') : h.estado;
@@ -1897,6 +1899,14 @@ async function modalHallazgo(id) {
       ${x.area ? `<span class="tag${x.area_lista === 1 ? ' tag-ok' : ''}">${x.area_lista === 1 ? '✓ ' : ''}${esc(x.area)}${x.area_lista === 1 ? ' terminó su parte' : x.area_lista === 0 ? ' vuelve a pendiente' : ''}</span>` : ''}
       <p>${esc(x.comentario)}</p><small class="muted">${fmtFH(x.ts)} · ${esc(persona(x.usuario))}${x.informa ? ` · informó ${esc(x.informa)}` : ''}</small>
       ${(x.fotos || []).length ? `<div class="linea-fotos">${x.fotos.map((f, i) => fotoHTML(f, x.fotos.length > 1 ? `Foto ${i + 1}` : 'Foto del avance')).join('')}</div>` : ''}</li>`).join('')}</ol>
+    ${miArea ? `<form id="f-mio" class="av-form">
+      <h3 class="sub-t">Registrar avance de ${AREA_AUD}</h3>
+      <div class="campo"><label for="av-com">Qué se hizo *</label><textarea id="av-com" rows="2" required maxlength="2000" placeholder="Ej. Se cambió el burlete y se ajustó el cierre de la puerta"></textarea></div>
+      <div class="campo"><label>Fotos de cómo quedó (hasta ${MAX_FOTOS})</label>${inputFotos('av-foto', 'Sacar o elegir fotos')}</div>
+      <div class="campo"><label class="chip-ck inm-ck"><input type="checkbox" id="av-listo"><span>${yaListo ? '<b>Falta algo más</b>: vuelve a quedar en ejecución' : `<b>Trabajo terminado</b>: ${multi ? `${AREA_AUD} termina su parte` : 'queda lista para que Calidad la verifique'}`}</span></label></div>
+      <p class="ayuda">El cierre lo da Calidad después de verificar.</p>
+      <div class="acciones" style="justify-content:flex-end"><button type="button" class="btn" data-cerrar>Cerrar</button><button class="btn btn-acento" type="submit">Guardar avance</button></div>
+    </form>` : soloAud() && h.estado !== 'cerrada' ? `<p class="muted small">No está derivada a ${AREA_AUD}: solo se puede consultar.</p>` : ''}
     ${S.ro ? '' : `<form id="f-av" class="av-form">
       <h3 class="sub-t">Registrar avance</h3>
       ${multi ? `<div class="fila fila-area">
@@ -1919,11 +1929,20 @@ async function modalHallazgo(id) {
         <span>${esAdmin() ? `<button type="button" class="btn btn-rojo" id="h-borrar" title="Borrar">${ICO.trash}</button>` : ''}<button type="button" class="btn btn-ghost" id="h-editar">${ICO.edit}Editar datos</button></span>
         <span class="acciones"><button type="button" class="btn" data-cerrar>Cerrar</button><button class="btn btn-acento" type="submit">Guardar avance</button></span></div>
     </form>`}
-    ${S.ro ? '<div class="acciones" style="justify-content:flex-end"><button type="button" class="btn" data-cerrar>Cerrar</button></div>' : ''}`, {
+    ${S.ro && !miArea ? '<div class="acciones" style="justify-content:flex-end"><button type="button" class="btn" data-cerrar>Cerrar</button></div>' : ''}`, {
     ancho: true, foco: false,
     alMontar: (el, cerrar) => {
       cargarFotos(el);
       $$('[data-cerrar]', el).forEach(b => b.onclick = cerrar);
+      if (miArea) {
+        const foto = campoFotos(el, '#av-foto');
+        $('#f-mio', el).onsubmit = (e) => { e.preventDefault(); const comentario = $('#av-com', el).value.trim(); if (!comentario) { toast('Contá qué se hizo.'); return $('#av-com', el).focus(); }
+          conBoton(e.submitter, async () => {
+            const fotos_ids = await foto();
+            await api(`/api/hallazgos/${h.id}/avances`, { method: 'POST', body: { comentario, fotos_ids, ...($('#av-listo', el).checked ? { lista: !yaListo } : {}) } });
+            cerrar(); toast('Avance guardado'); router();
+          }); };
+      }
       if (S.ro) return;
       const foto = campoFotos(el, '#av-foto');
       const deriva = () => !!$('#av-der', el)?.checked;
